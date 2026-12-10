@@ -14,7 +14,7 @@ function roundDivide(numerator, denominator) {
   return (numerator + denominator / 2n) / denominator;
 }
 function invalid(reason) {
-  return { valid: false, reason, lineTotals: [], subtotalMinor: 0, discountMinor: 0, taxableMinor: 0, taxMinor: 0, grandTotalMinor: 0, paidMinor: 0, dueMinor: 0, totalMinor: 0 };
+  return { valid: false, reason, lineTotals: [], subtotalMinor: 0, discountMinor: 0, taxableMinor: 0, serviceChargeMinor: 0, taxMinor: 0, grandTotalMinor: 0, paidMinor: 0, dueMinor: 0, totalMinor: 0 };
 }
 export function calculateDraftMemo(lines, options = {}) {
   if (!Array.isArray(lines) || lines.length === 0) return invalid("EMPTY_DRAFT");
@@ -43,14 +43,22 @@ export function calculateDraftMemo(lines, options = {}) {
       if (subtotal > 0n && discount === subtotal) return invalid("DISCOUNT_MUST_BE_LESS_THAN_SUBTOTAL");
     }
     const taxable = subtotal - discount;
+    // Optional service charge (percent of subtotal after discount); VAT/tax, when enabled, applies on top of it.
+    let service = 0n;
+    if (options.serviceChargeEnabled) {
+      let serviceRate;
+      try { serviceRate = scaled(options.serviceChargeRate ?? "0", 2, "INVALID_SERVICE_CHARGE_RATE"); }
+      catch (error) { return invalid(error.message); }
+      service = roundDivide(taxable * serviceRate, 10000n);
+    }
     let tax = 0n;
     if (options.taxEnabled) {
       let rate;
       try { rate = scaled(options.taxRate ?? "0", 2, "INVALID_TAX_RATE"); }
       catch (error) { return invalid(error.message); }
-      tax = roundDivide(taxable * rate, 10000n);
+      tax = roundDivide((taxable + service) * rate, 10000n);
     }
-    const grand = taxable + tax;
+    const grand = taxable + service + tax;
     if (grand > MAX_SAFE) return invalid("TOTAL_OVERFLOW");
     let paid = 0n;
     if (options.paidEnabled) {
@@ -64,6 +72,7 @@ export function calculateDraftMemo(lines, options = {}) {
       subtotalMinor: safeNumber(subtotal, "TOTAL_OVERFLOW"),
       discountMinor: safeNumber(discount, "TOTAL_OVERFLOW"),
       taxableMinor: safeNumber(taxable, "TOTAL_OVERFLOW"),
+      serviceChargeMinor: safeNumber(service, "TOTAL_OVERFLOW"),
       taxMinor: safeNumber(tax, "TOTAL_OVERFLOW"),
       grandTotalMinor: safeNumber(grand, "TOTAL_OVERFLOW"),
       paidMinor: safeNumber(paid, "TOTAL_OVERFLOW"),

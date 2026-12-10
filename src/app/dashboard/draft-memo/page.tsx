@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase, Shop } from "@/lib/supabase";
+import { englishNameFor, englishUnitFor } from "@/lib/product-presets";
 import { calculateDraftMemo, type DraftMemoLine, type DraftMemoOptions } from "@/lib/draft-memo-domain.mjs";
 import { saveDraftMemo, listDraftMemos, deleteDraftMemo, type DraftMemo } from "@/lib/draft-memo-store.mjs";
 import QRCode from "qrcode";
@@ -14,7 +15,7 @@ import { generatedShopLogoDataUrl, getShopQrDestination, validateGoogleMapsUrl }
 type Product = { id:string; name:string; unit:string; sale_price:number; is_active:boolean };
 type Line = DraftMemoLine;
 type Options = Required<DraftMemoOptions>;
-const DEFAULT_OPTIONS:Options={discountEnabled:false,discountAmount:"0.00",taxEnabled:false,taxRate:"0.00",paidEnabled:false,paidAmount:"0.00"};
+const DEFAULT_OPTIONS:Options={discountEnabled:false,discountAmount:"0.00",serviceChargeEnabled:false,serviceChargeRate:"0.00",taxEnabled:false,taxRate:"0.00",paidEnabled:false,paidAmount:"0.00"};
 const money=(minor:number)=>new Intl.NumberFormat("en-BD",{minimumFractionDigits:2,maximumFractionDigits:2}).format(minor/100);
 const errorText:Record<string,string>={
  EMPTY_DRAFT:"Add at least one product.",
@@ -54,7 +55,7 @@ export default function DraftMemoPage(){
  useEffect(()=>{document.title="DokanTools Bill Memo";void load();},[load]);
  useEffect(()=>{let active=true;if(!shop){setBillQr("");return;}const target=getShopQrDestination(shop,window.location.origin);if(!target){setBillQr("");return;}void QRCode.toDataURL(target,{width:320,margin:1,errorCorrectionLevel:"M"}).then(data=>{if(active)setBillQr(data);}).catch(()=>{if(active)setBillQr("");});return()=>{active=false;};},[shop]);
  const result=useMemo(()=>calculateDraftMemo(lines,options),[lines,options]);
- const add=(productId:string)=>{setPdfFile(null);setPdfStatus("");const product=products.find(item=>item.id===productId);if(!product)return;if(/[\u0980-\u09FF]/.test(`${product.name} ${product.unit}`)){setError("The printed bill is English-only. Use English product name and unit before adding it to the bill.");return;}setLines(current=>[...current,{product_id:product.id,item_name:product.name,unit:product.unit,quantity:"1",unit_price:Number(product.sale_price||0).toFixed(2)}]);setSaved(false);setError("");};
+ const add=(productId:string)=>{setPdfFile(null);setPdfStatus("");const product=products.find(item=>item.id===productId);if(!product)return;const bangla=/[\u0980-\u09FF]/;const itemName=bangla.test(product.name)?englishNameFor(product.name,shop?.shop_type):product.name;const itemUnit=bangla.test(product.unit)?englishUnitFor(product.unit):product.unit;if(!itemName||!itemUnit||bangla.test(`${itemName} ${itemUnit}`)){setError("The printed bill is English-only. This product has no English name/unit yet. Use an English product name and unit before adding it to the bill.");return;}setLines(current=>[...current,{product_id:product.id,item_name:itemName,unit:itemUnit,quantity:"1",unit_price:Number(product.sale_price||0).toFixed(2)}]);setSaved(false);setError("");};
  const changeLine=(index:number,key:keyof Line,value:string)=>{setPdfFile(null);setPdfStatus("");setLines(current=>current.map((line,i)=>i===index?{...line,[key]:value}:line));setSaved(false);};
  const changeOption=<K extends keyof Options>(key:K,value:Options[K])=>{setPdfFile(null);setPdfStatus("");setOptions(current=>({...current,[key]:value}));setSaved(false);};
  async function save(){
@@ -95,8 +96,8 @@ export default function DraftMemoPage(){
    const pdf=createDraftMemoPdf({
     shop:{name:shop.shop_name,owner:shop.owner_name||"",address:shop.address||"",phone:shop.phone||"",mapUrl:shop.map_link&&validateGoogleMapsUrl(shop.map_link)||""},
     lines:lines.map((line,index)=>({name:line.item_name,quantity:line.quantity,unit:line.unit,unitPrice:money(Math.round(Number(line.unit_price)*100)),lineTotal:money(result.lineTotals[index]||0)})),
-    totals:{subtotal:money(result.subtotalMinor),discount:options.discountEnabled?money(result.discountMinor):null,tax:options.taxEnabled?money(result.taxMinor):null,taxLabel:options.taxEnabled?"VAT / Tax ("+options.taxRate+"%)":null,grandTotal:money(result.grandTotalMinor),paid:options.paidEnabled?money(result.paidMinor):null,due:options.paidEnabled?money(result.dueMinor):null},
-    qrDataUrl:billQr||"",logoDataUrl
+    totals:{subtotal:money(result.subtotalMinor),discount:options.discountEnabled?money(result.discountMinor):null,serviceCharge:options.serviceChargeEnabled?money(result.serviceChargeMinor):null,serviceChargeLabel:options.serviceChargeEnabled?"Service Charge ("+options.serviceChargeRate+"%)":null,tax:options.taxEnabled?money(result.taxMinor):null,taxLabel:options.taxEnabled?"VAT ("+options.taxRate+"%)":null,grandTotal:money(result.grandTotalMinor),paid:options.paidEnabled?money(result.paidMinor):null,due:options.paidEnabled?money(result.dueMinor):null},
+    qrDataUrl:billQr||"",logoDataUrl,allowContinuation:true
    });
    const blob=pdf.output("blob");
    if(blob.size<100||blob.type!=="application/pdf")throw new Error("PDF_GENERATION_FAILED");
@@ -161,6 +162,8 @@ export default function DraftMemoPage(){
       {options.discountEnabled&&<label className="block text-sm">Discount amount (BDT)<input aria-label="Discount amount" className="field mt-1" type="number" min="0" step="0.01" value={options.discountAmount} onChange={event=>changeOption("discountAmount",event.target.value)}/></label>}
      </div>
      <div className="rounded border p-3 space-y-2">
+      <label className="flex items-center gap-2"><input type="checkbox" aria-label="Enable service charge" checked={options.serviceChargeEnabled} onChange={event=>changeOption("serviceChargeEnabled",event.target.checked)}/> Add service charge</label>
+      {options.serviceChargeEnabled&&<label className="block text-sm">Service charge rate (%)<input aria-label="Service charge rate" className="field mt-1" type="number" min="0" step="0.01" value={options.serviceChargeRate} onChange={event=>changeOption("serviceChargeRate",event.target.value)}/></label>}
       <label className="flex items-center gap-2"><input type="checkbox" aria-label="Enable VAT or tax" checked={options.taxEnabled} onChange={event=>changeOption("taxEnabled",event.target.checked)}/> Apply VAT / Tax</label>
       {options.taxEnabled&&<label className="block text-sm">Tax rate (%)<input aria-label="Tax rate" className="field mt-1" type="number" min="0" step="0.01" value={options.taxRate} onChange={event=>changeOption("taxRate",event.target.value)}/></label>}
      </div>
@@ -172,6 +175,7 @@ export default function DraftMemoPage(){
     <section className="border-t pt-3 space-y-1" aria-label="Bill totals" data-testid="bill-totals">
      <div className="flex justify-between"><span>Subtotal</span><span data-testid="subtotal">BDT {result.valid?money(result.subtotalMinor):"—"}</span></div>
      {options.discountEnabled&&<div className="flex justify-between"><span>Discount</span><span data-testid="discount">− BDT {result.valid?money(result.discountMinor):"—"}</span></div>}
+     {options.serviceChargeEnabled&&<div className="flex justify-between"><span>Service Charge ({options.serviceChargeRate}%)</span><span>BDT {result.valid?money(result.serviceChargeMinor):"—"}</span></div>}
      {options.taxEnabled&&<div className="flex justify-between"><span>VAT / Tax ({options.taxRate}%)</span><span data-testid="tax">BDT {result.valid?money(result.taxMinor):"—"}</span></div>}
      <div className="flex justify-between border-t pt-2 font-bold text-lg"><span>Grand Total</span><span data-testid="grand-total">BDT {result.valid?money(result.grandTotalMinor):"—"}</span></div>
      {options.paidEnabled&&<><div className="flex justify-between"><span>Paid</span><span data-testid="paid">BDT {result.valid?money(result.paidMinor):"—"}</span></div><div className="flex justify-between font-semibold"><span>Due</span><span data-testid="due">BDT {result.valid?money(result.dueMinor):"—"}</span></div></>}
@@ -191,6 +195,7 @@ export default function DraftMemoPage(){
    </table>
    <div className="print-totals"><div><span>Subtotal</span><span>BDT {result.valid?money(result.subtotalMinor):"—"}</span></div>
     {options.discountEnabled&&<div><span>Discount</span><span>− BDT {result.valid?money(result.discountMinor):"—"}</span></div>}
+    {options.serviceChargeEnabled&&<div><span>Service Charge ({options.serviceChargeRate}%)</span><span>BDT {result.valid?money(result.serviceChargeMinor):"—"}</span></div>}
     {options.taxEnabled&&<div><span>VAT / Tax ({options.taxRate}%)</span><span>BDT {result.valid?money(result.taxMinor):"—"}</span></div>}
     <div className="print-grand"><span>Grand Total</span><span>BDT {result.valid?money(result.grandTotalMinor):"—"}</span></div>
     {options.paidEnabled&&<><div><span>Paid</span><span>BDT {result.valid?money(result.paidMinor):"—"}</span></div><div><span>Due</span><span>BDT {result.valid?money(result.dueMinor):"—"}</span></div></>}
