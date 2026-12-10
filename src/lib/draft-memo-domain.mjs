@@ -16,6 +16,18 @@ function roundDivide(numerator, denominator) {
 function invalid(reason) {
   return { valid: false, reason, lineTotals: [], subtotalMinor: 0, discountMinor: 0, taxableMinor: 0, serviceChargeMinor: 0, taxMinor: 0, grandTotalMinor: 0, paidMinor: 0, dueMinor: 0, totalMinor: 0 };
 }
+// BILLING ORDER AND ROUNDING (see docs/BILLING-RULES.md). All amounts are integer minor units (paisa).
+//   line total     = round(quantity x unit price)
+//   subtotal       = sum of line totals
+//   taxable base   = subtotal - discount            (discount > subtotal is rejected)
+//   service charge = round(base x service rate)     rate 0-30 %, up to 2 decimals
+//   VAT            = round((base + service charge) x VAT rate)   rate 0-100 %, up to 2 decimals
+//   grand total    = base + service charge + VAT
+// Single rounding rule: round half up to the nearest paisa (all operands are non-negative), applied
+// independently to each of line total, service charge and VAT. No rounding is applied to the grand total.
+// The app records owner-entered rates only; it does not decide whether a rate is legally required or correct.
+export const MAX_SERVICE_CHARGE_RATE_HUNDREDTHS = 3000n; // 30.00 %
+export const MAX_VAT_RATE_HUNDREDTHS = 10000n;           // 100.00 %
 export function calculateDraftMemo(lines, options = {}) {
   if (!Array.isArray(lines) || lines.length === 0) return invalid("EMPTY_DRAFT");
   try {
@@ -49,6 +61,7 @@ export function calculateDraftMemo(lines, options = {}) {
       let serviceRate;
       try { serviceRate = scaled(options.serviceChargeRate ?? "0", 2, "INVALID_SERVICE_CHARGE_RATE"); }
       catch (error) { return invalid(error.message); }
+      if (serviceRate > MAX_SERVICE_CHARGE_RATE_HUNDREDTHS) return invalid("INVALID_SERVICE_CHARGE_RATE");
       service = roundDivide(taxable * serviceRate, 10000n);
     }
     let tax = 0n;
@@ -56,6 +69,7 @@ export function calculateDraftMemo(lines, options = {}) {
       let rate;
       try { rate = scaled(options.taxRate ?? "0", 2, "INVALID_TAX_RATE"); }
       catch (error) { return invalid(error.message); }
+      if (rate > MAX_VAT_RATE_HUNDREDTHS) return invalid("INVALID_TAX_RATE");
       tax = roundDivide((taxable + service) * rate, 10000n);
     }
     const grand = taxable + service + tax;
