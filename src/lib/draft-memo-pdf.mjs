@@ -1,11 +1,12 @@
 import { jsPDF } from "jspdf";
+import { logoPlacement } from "./shop-logo.mjs";
 
 // Hotel-style, English-only A6 invoice. jsPDF's built-in Helvetica is WinAnsi only: it cannot shape Bangla
 // (Bangla would print as mojibake), so every printed string is validated and non-Latin text is REJECTED,
 // never silently printed. Currency is printed as "BDT" (no taxka glyph). No VAT/BIN number is ever invented:
 // it is printed only when the caller passes shop.taxId (entered by the owner).
-const safe = v => String(v ?? "").trim();
-const PRINTABLE = /^[ -~ -ÿ]*$/;
+export const safe = v => String(v ?? "").trim();
+export const PRINTABLE = /^[ -~ -ÿ]*$/;
 export class NonEnglishTextError extends Error {
   constructor(field, value) {
     super(`ENGLISH_TEXT_REQUIRED: "${field}" contains characters the invoice font cannot print (Bangla or other scripts). Enter an English ${field}.`);
@@ -15,7 +16,7 @@ export class NonEnglishTextError extends Error {
   }
 }
 export const isPrintableEnglish = value => PRINTABLE.test(safe(value));
-const english = (value, field) => {
+export const english = (value, field) => {
   const text = safe(value).replace(/\s+/g, " ");
   if (!PRINTABLE.test(text)) throw new NonEnglishTextError(field, text);
   return text;
@@ -55,7 +56,9 @@ function draw(data, fs, paginate = false) {
   if (data.logoDataUrl && /^data:image\/(?:png|jpeg|webp);base64,/i.test(data.logoDataUrl)) {
     try {
       const format = data.logoDataUrl.slice(5, data.logoDataUrl.indexOf(";")).split("/")[1].toUpperCase();
-      doc.addImage(data.logoDataUrl, format, W / 2 - 5, y, 10, 10); y += 11.5;
+      const props = doc.getImageProperties(data.logoDataUrl);
+      const size = logoPlacement(props.width, props.height, C, { targetHeight: 12 }); // aspect ratio preserved, never stretched
+      doc.addImage(data.logoDataUrl, format, W / 2 - size.width / 2, y, size.width, size.height); y += size.height + 1.5;
     } catch { /* logo is optional; omit on failure */ }
   }
   const nameLines = wrap(shopName, C, 12, true);
