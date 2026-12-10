@@ -1,7 +1,10 @@
 import { shouldApplyBackupRecord, validateLocalBackup, validateLocalUnitPrice } from "./local-first-invoice.mjs";
+import { migrateWorkspace, workspaceFromBackup } from "./workspace-settings.mjs";
 
 const DB_NAME = "dokantools-local-first";
-const DB_VERSION = 2;
+// v3: no store changes. The workspace record gains `logo_data_url` and `paper_size` (see workspace-settings.mjs); existing
+// records are migrated lazily and additively when opened, so nothing is rewritten or lost during the upgrade itself.
+const DB_VERSION = 3;
 const RECORD_STORES = ["invoices", "products", "customers"];
 
 // A menu item seeded from the preset catalogue may have no price yet (needs_price); every other product needs one.
@@ -73,9 +76,12 @@ export async function getOrCreateLocalWorkspace() {
   if (!workspace) {
     const id = globalThis.crypto?.randomUUID?.();
     if (!id) { db.close(); throw new Error("SECURE_RANDOM_UNAVAILABLE"); }
-    workspace = { id, name: "My shop", address: "", phone: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    workspace = migrateWorkspace({ id, name: "My shop", address: "", phone: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
     store.put(workspace);
     store.put({ id: "active", active_workspace_id: id });
+  } else {
+    const migrated = migrateWorkspace(workspace);
+    if (migrated !== workspace) { workspace = migrated; store.put(workspace); }
   }
   await transactionDone(tx);
   db.close();
@@ -87,7 +93,7 @@ export async function saveLocalWorkspace(workspace) {
   const db = await openDb();
   const tx = db.transaction("workspace", "readwrite");
   const store = tx.objectStore("workspace");
-  store.put({ ...workspace, updated_at: new Date().toISOString() });
+  store.put({ ...migrateWorkspace(workspace), updated_at: new Date().toISOString() });
   store.put({ id: "active", active_workspace_id: workspace.id });
   await transactionDone(tx);
   db.close();
@@ -300,7 +306,7 @@ export const localFirstStore = {
     return {
       schemaVersion: 1,
       exportedAt: new Date().toISOString(),
-      workspace: { ...workspace },
+      workspace: { ...migrateWorkspace(workspace) }, // includes the logo (logo_data_url) and paper size
       data: { invoices, products, customers },
     };
   },
@@ -312,12 +318,12 @@ export const localFirstStore = {
     const putImportedWorkspace = () => {
       const workspaceStore = tx.objectStore("workspace");
       if (mode === "replace") {
-        workspaceStore.put({ ...backup.workspace, id: activeWorkspace.id });
+        workspaceStore.put(workspaceFromBackup(backup.workspace, null, activeWorkspace.id, mode));
       } else {
         const request = workspaceStore.get(activeWorkspace.id);
         request.onsuccess = () => {
           if (shouldApplyBackupRecord(request.result || null, backup.workspace)) {
-            workspaceStore.put({ ...backup.workspace, id: activeWorkspace.id });
+            workspaceStore.put(workspaceFromBackup(backup.workspace, request.result || null, activeWorkspace.id, mode));
           }
         };
       }
