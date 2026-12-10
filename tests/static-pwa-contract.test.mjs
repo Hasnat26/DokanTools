@@ -22,7 +22,7 @@ test("local invoice route is browser-only and keeps issuance disabled", () => {
   const guard = readFileSync("src/lib/invoice-issuance-guard.mjs", "utf8");
   assert.doesNotMatch(page, /@\/lib\/supabase|\/api\/invoices/);
   assert.match(page, /localFirstStore\.saveInvoice/);
-  assert.match(page, /createDraftMemoPdf/);
+  assert.match(page, /createInvoicePdf/); // local path now uses the one-page slip generator (was createDraftMemoPdf)
   assert.match(page, /sharePdfFile/);
   assert.match(guard, /INVOICE_ISSUANCE_ENABLED = false/);
 });

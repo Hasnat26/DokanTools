@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import RatePicker from "@/components/RatePicker";
-import { createDraftMemoPdf, NonEnglishTextError } from "@/lib/draft-memo-pdf.mjs";
+import { NonEnglishTextError } from "@/lib/draft-memo-pdf.mjs";
+import { createInvoicePdf, InvoiceOverflowError, PAPER_IDS, PAPER_SIZES, normalizePaper, type PaperId } from "@/lib/invoice-slip-pdf.mjs";
+import { logoMessageBn, validateStoredLogo } from "@/lib/shop-logo.mjs";
+import { normalizeLogoInBrowser } from "@/lib/shop-logo-canvas";
 import { buildInvoicePdfData, computeInvoiceBilling, findEnglishProblems, PAYMENT_METHODS, paymentMethodById, SERVICE_CHARGE_QUICK, VAT_QUICK, parseRate } from "@/lib/billing.mjs";
 import { isOrderable, normalizeMenuItem, planRestoreDefaults, seedRecordsFromPresets, validateMenuItem } from "@/lib/menu.mjs";
 import { formatLocalBDT } from "@/lib/local-first-invoice.mjs";
@@ -23,7 +26,7 @@ type Invoice = {
   shop: { name: string; address: string; phone: string }; customer: { name: string; phone: string }; lines: Line[]; total_minor: number; pdf_artifact: null;
   invoice_number?: string; billing?: { service_rate: string; vat_rate: string; discount: string; tax_id: string }; payment?: { method: string; txn_id: string; paid: string };
 };
-type Workspace = { id: string; name: string; address?: string; phone?: string; shop_type?: string; tax_id?: string; map_link?: string; service_default?: string; created_at: string; updated_at: string };
+type Workspace = { id: string; name: string; address?: string; phone?: string; shop_type?: string; tax_id?: string; map_link?: string; service_default?: string; logo_data_url?: string; paper_size?: string; created_at: string; updated_at: string };
 type MenuItem = { id: string; workspace_id: string; name: string; english_name?: string; unit: string; english_unit?: string; unitPrice: string; needs_price?: boolean; active?: boolean; preset_key?: string; updated_at?: string };
 type MenuForm = { id: string; name: string; english_name: string; english_auto: boolean; unit: string; english_unit: string; unitPrice: string };
 
@@ -73,6 +76,9 @@ export default function LocalInvoicePage() {
   const [shopTaxId, setShopTaxId] = useState("");
   const [shopMapLink, setShopMapLink] = useState("");
   const [serviceDefault, setServiceDefault] = useState("0");
+  const [logoDataUrl, setLogoDataUrl] = useState("");
+  const [paper, setPaper] = useState<PaperId>("slip80");
+  const [logoError, setLogoError] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [lines, setLines] = useState<Line[]>([{ ...emptyLine }]);
@@ -123,6 +129,8 @@ export default function LocalInvoicePage() {
     setShopType(ws.shop_type || ""); setShopTaxId(ws.tax_id || ""); setShopMapLink(ws.map_link || "");
     const def = ws.service_default && parseRate(ws.service_default, 30) ? String(Number(ws.service_default)) : "0";
     setServiceDefault(def);
+    setLogoDataUrl(ws.logo_data_url && validateStoredLogo(ws.logo_data_url).ok ? ws.logo_data_url : "");
+    setPaper(normalizePaper(ws.paper_size));
     return def;
   }, []);
 
@@ -175,7 +183,7 @@ export default function LocalInvoicePage() {
 
   function shopSnapshot() { return { name: shopName.trim(), address: shopAddress.trim(), phone: shopPhone.trim() }; }
   function workspaceFromForm(): Workspace {
-    return { ...workspace!, name: shopName.trim(), address: shopAddress.trim(), phone: shopPhone.trim(), shop_type: shopType, tax_id: shopTaxId.trim(), map_link: shopMapLink.trim(), service_default: serviceDefault };
+    return { ...workspace!, name: shopName.trim(), address: shopAddress.trim(), phone: shopPhone.trim(), shop_type: shopType, tax_id: shopTaxId.trim(), map_link: shopMapLink.trim(), service_default: serviceDefault, logo_data_url: logoDataUrl || undefined, paper_size: paper };
   }
 
   async function saveShop() {
@@ -199,6 +207,33 @@ export default function LocalInvoicePage() {
     await saveLocalWorkspace(next);
     setWorkspace(next); setServiceDefault(next.service_default!);
     setStatus(`সার্ভিস চার্জ ${next.service_default}% দোকানের ডিফল্ট হিসেবে সংরক্ষিত হয়েছে।`);
+  }
+
+  async function uploadLogo(file?: File) {
+    if (!workspace || !file) return;
+    setLogoError(""); setError("");
+    try {
+      const result = await normalizeLogoInBrowser(file);
+      if (!result.ok) { setLogoError(logoMessageBn(result.reason)); return; }
+      const next = { ...workspaceFromForm(), logo_data_url: result.dataUrl };
+      await saveLocalWorkspace(next);
+      setWorkspace(next); setLogoDataUrl(result.dataUrl); invalidatePdf();
+      setStatus(`লোগো সংরক্ষিত হয়েছে (${result.width}×${result.height} px, ${Math.round(result.bytes / 1024)} KB)। এখন থেকে প্রতিটি ইনভয়েসে স্বয়ংক্রিয়ভাবে ছাপা হবে।`);
+    } catch (cause) { setLogoError(logoMessageBn(cause instanceof Error ? cause.message : "")); }
+  }
+  async function removeLogo() {
+    if (!workspace || !window.confirm("লোগো মুছবেন? পরের ইনভয়েসে আর লোগো ছাপা হবে না।")) return;
+    const next = { ...workspaceFromForm(), logo_data_url: undefined };
+    await saveLocalWorkspace(next);
+    setWorkspace(next); setLogoDataUrl(""); setLogoError(""); invalidatePdf();
+    setStatus("লোগো মুছে ফেলা হয়েছে।");
+  }
+  async function choosePaper(id: string) {
+    const next = normalizePaper(id);
+    setPaper(next); invalidatePdf();
+    if (!workspace) return;
+    try { await saveLocalWorkspace({ ...workspaceFromForm(), paper_size: next }); setWorkspace(w => (w ? { ...w, paper_size: next } : w)); setStatus(`কাগজের মাপ "${PAPER_SIZES[next].bn}" দোকানের ডিফল্ট হিসেবে সংরক্ষিত হয়েছে।`); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "SHOP_SAVE_FAILED"); }
   }
 
   /** Persists the current form as a draft (revision-safe; keeps any invoice number already assigned). */
@@ -346,17 +381,18 @@ export default function LocalInvoicePage() {
       const { number } = await localFirstStore.assignInvoiceNumber(saved.id, workspace.id);
       const mapUrl = validateGoogleMapsUrl(shopMapLink) || "";
       const qrDataUrl = mapUrl ? await QRCode.toDataURL(mapUrl, { margin: 1, width: 240 }) : "";
-      const data = buildInvoicePdfData({ shop: { ...shopSnapshot(), mapUrl, taxId: shopTaxId.trim() }, invoiceNumber: number, issuedAt: new Date(), customerName, lines, billing: ok, paymentMethod, txnId, qrDataUrl });
-      const pdf = createDraftMemoPdf({ ...data, allowContinuation: true });
+      const data = buildInvoicePdfData({ shop: { ...shopSnapshot(), mapUrl, taxId: shopTaxId.trim() }, invoiceNumber: number, issuedAt: new Date(), customerName, lines, billing: ok, paymentMethod, txnId, qrDataUrl, logoDataUrl });
+      const pdf = createInvoicePdf(data, { paper });
       const blob = pdf.output("blob");
       if (blob.size < 100 || blob.type !== "application/pdf") throw new Error("LOCAL_PDF_GENERATION_FAILED");
       setPdfFile(new File([blob], `DokanTools-${number}.pdf`, { type: "application/pdf" }));
       setInvoiceNumber(number);
       await reload(workspace);
-      setStatus(`ইনভয়েস ${number} এই ব্রাউজারে তৈরি হয়েছে (${pdf.getNumberOfPages()} পৃষ্ঠা)। এটি ড্রাফট; ইনভয়েস ইস্যু বন্ধ আছে।`);
+      setStatus(`ইনভয়েস ${number} এই ব্রাউজারে তৈরি হয়েছে (${PAPER_SIZES[paper].bn}, ১ পৃষ্ঠা)। এটি ড্রাফট; ইনভয়েস ইস্যু বন্ধ আছে।`);
     } catch (cause) {
       setPdfFile(null);
-      if (cause instanceof NonEnglishTextError) setError(`"${cause.field}" ইংরেজিতে লিখুন — ইনভয়েস শুধু ইংরেজিতে ছাপা হয়।`);
+      if (cause instanceof InvoiceOverflowError) setError(cause.code === "A6_OVERFLOW" ? "এই বিল A6 কাগজে ধরছে না। কাগজের মাপ \"৮০ মিমি স্লিপ\" বেছে নিন — স্লিপ বিলের দৈর্ঘ্য অনুযায়ী লম্বা হয় এবং সবসময় এক পৃষ্ঠা থাকে।" : "বিলটি স্লিপের জন্য অত্যন্ত লম্বা। পণ্যের সংখ্যা কমান।");
+      else if (cause instanceof NonEnglishTextError) setError(`"${cause.field}" ইংরেজিতে লিখুন — ইনভয়েস শুধু ইংরেজিতে ছাপা হয়।`);
       else setError(cause instanceof Error ? cause.message : "LOCAL_PDF_GENERATION_FAILED");
     } finally { generating.current = false; setBusy(false); }
   }
@@ -458,7 +494,7 @@ export default function LocalInvoicePage() {
   return <main className="container-page max-w-5xl py-8">
     <Link href="/" className="text-sm font-semibold text-brand-700">← হোম</Link>
     <h1 className="mt-3 text-3xl font-extrabold">স্থানীয় ইনভয়েস ওয়ার্কস্পেস</h1>
-    <p className="muted mt-2">শুধু এই ব্রাউজারে চলে: ড্রাফট, হিসাব, IndexedDB সংরক্ষণ ও A6 PDF। কোনো সার্ভার বা ইনভয়েস API ব্যবহার হয় না। ইনভয়েস PDF শুধু ইংরেজিতে ছাপা হয়।</p>
+    <p className="muted mt-2">শুধু এই ব্রাউজারে চলে: ড্রাফট, হিসাব, IndexedDB সংরক্ষণ ও স্লিপ/A6 PDF। কোনো সার্ভার বা ইনভয়েস API ব্যবহার হয় না। ইনভয়েস PDF শুধু ইংরেজিতে ছাপা হয়।</p>
     <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
       <strong>শুধু ড্রাফট — ইনভয়েস ইস্যু বন্ধ।</strong> সার্ভিস চার্জ ও ভ্যাটের হার আপনি যা লিখবেন শুধু সেটাই রেকর্ড হয়; এই অ্যাপ কর-পরামর্শ দেয় না।
     </div>
@@ -472,6 +508,27 @@ export default function LocalInvoicePage() {
         <label className="text-sm">দোকানের ধরন<select className="field mt-1" value={shopType} onChange={e => setShopType(e.target.value)}><option value="">বেছে নিন…</option>{SHOP_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></label>
         <label className="text-sm">BIN / ট্যাক্স নম্বর (ঐচ্ছিক)<input className="field mt-1" value={shopTaxId} onChange={e => { setShopTaxId(e.target.value); invalidatePdf(); }} placeholder="নিবন্ধিত হলে নিজে লিখুন" /></label>
         <label className="text-sm">গুগল ম্যাপ লিংক (ঐচ্ছিক, QR-এর জন্য)<input className="field mt-1" value={shopMapLink} onChange={e => { setShopMapLink(e.target.value); invalidatePdf(); }} /></label>
+      </div>
+      <div className="grid gap-3 border-t pt-3 sm:grid-cols-2" data-testid="logo-and-paper">
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">দোকানের লোগো (ঐচ্ছিক)</h3>
+          <p className="muted text-xs">PNG, JPEG বা WebP। ছবিটি ফোনেই ছোট করে (সর্বোচ্চ ২৫৬ পিক্সেল, ৬৪ KB-এর মধ্যে) সংরক্ষিত হবে এবং প্রতিটি ইনভয়েসের মাথায় নিজে থেকেই ছাপা হবে। লোগো না দিলে কিছুই ছাপা হয় না।</p>
+          {logoDataUrl && <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={logoDataUrl} alt="দোকানের লোগো" className="max-h-16 max-w-[8rem] rounded border bg-white p-1" />
+          </div>}
+          <div className="flex flex-wrap gap-2">
+            <label className="btn-secondary cursor-pointer">{logoDataUrl ? "লোগো বদলান" : "লোগো আপলোড করুন"}
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" data-testid="logo-input" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; void uploadLogo(f); }} /></label>
+            {logoDataUrl && <button className="btn-secondary text-red-600" type="button" onClick={() => void removeLogo()}>লোগো মুছুন</button>}
+          </div>
+          {logoError && <p role="alert" className="text-sm text-red-700" data-testid="logo-error">{logoError}</p>}
+        </div>
+        <fieldset className="space-y-2" data-testid="paper-size">
+          <legend className="text-sm font-semibold">ইনভয়েসের কাগজের মাপ</legend>
+          {PAPER_IDS.map(id => <label key={id} className="flex items-center gap-2 text-sm"><input type="radio" name="paper" value={id} checked={paper === id} onChange={() => void choosePaper(id)} />{PAPER_SIZES[id].bn}</label>)}
+          <p className="muted text-xs">স্লিপ (৮০/৫৮ মিমি) বিলের দৈর্ঘ্য অনুযায়ী লম্বা হয়, সবসময় এক পৃষ্ঠা। A6 স্থির মাপের, খুব লম্বা বিল ধরবে না। আপনার বাছাই এই দোকানের ডিফল্ট হিসেবে মনে রাখা হয়।</p>
+        </fieldset>
       </div>
       <p className="muted text-xs">খাবারের দোকান বেছে সংরক্ষণ করলে ডিফল্ট খাবারের মেনু একবার আপনার ডিভাইসে কপি হবে; তারপর সব বদলানো যাবে। ডিফল্ট সার্ভিস চার্জ: <strong>{serviceDefault}%</strong> (নিচে ইনভয়েস ফর্মে বদলাতে পারবেন)।</p>
       <button className="btn-secondary" type="button" onClick={() => void saveShop()}>দোকানের তথ্য সংরক্ষণ করুন</button>
@@ -539,11 +596,11 @@ export default function LocalInvoicePage() {
         {status && <p role="status" className="text-sm text-green-800">{status}</p>}
         <div className="flex flex-wrap gap-2">
           <button className="btn-primary" type="button" onClick={() => void saveDraft()} disabled={!billing.valid || busy}>ড্রাফট সংরক্ষণ করুন</button>
-          <button className="btn-secondary" type="button" onClick={() => void generatePdf()} disabled={!canGenerate}>A6 PDF তৈরি করুন</button>
+          <button className="btn-secondary" type="button" onClick={() => void generatePdf()} disabled={!canGenerate}>PDF তৈরি করুন ({PAPER_SIZES[paper].bn})</button>
           <button className="btn-secondary" type="button" onClick={() => void downloadPdf()} disabled={!pdfFile}>PDF ডাউনলোড</button>
           <button className="btn-secondary" type="button" onClick={() => void sharePdf()} disabled={!pdfFile}>PDF শেয়ার</button>
         </div>
-        <p className="muted text-xs">ইনভয়েস নম্বর (INV-000001…) PDF তৈরির সময় একবারই বরাদ্দ হয় এবং আর ব্যবহার হয় না। বেশি পণ্য থাকলে PDF একাধিক পৃষ্ঠায় (Page x/y) যায়। বিষয়বস্তু বদলালে আবার PDF তৈরি করুন।</p>
+        <p className="muted text-xs">ইনভয়েস নম্বর (INV-000001…) PDF তৈরির সময় একবারই বরাদ্দ হয় এবং আর ব্যবহার হয় না। স্লিপ PDF বিলের দৈর্ঘ্য অনুযায়ী লম্বা হয়, তবু সবসময় একটি পৃষ্ঠাই থাকে। থার্মাল প্রিন্টারে ফোন/ব্রাউজার থেকে প্রিন্ট এখনও যাচাই করা হয়নি — আগে একটি পরীক্ষামূলক প্রিন্ট নিন। বিষয়বস্তু বদলালে আবার PDF তৈরি করুন।</p>
       </section>
 
       <section className="card">

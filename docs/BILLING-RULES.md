@@ -45,7 +45,7 @@ Worked example: base 100.00, service 5% = 5.00, VAT 7.5% of 105.00 = 7.875 -> 7.
 - Non-cash methods default `Paid` to the full total; cash prints Paid/Due only when an amount is entered.
 - `Invoice No: INV-000001...` comes from a per-shop counter in IndexedDB, assigned once per draft at PDF generation
   (atomic transaction; never reused on retry/reload/double-tap; a restored backup can only raise the counter).
-- More than ~16 rows continue on further A6 pages with `Page x/y`; totals, QR and the footer are on the last page.
+- The local invoice is always ONE page (80 mm / 58 mm slip that grows with the content, or fixed A6); see `INVOICE-LAYOUT.md`. There is no `Page x/y` on this path.
 
 ## Tests
 
