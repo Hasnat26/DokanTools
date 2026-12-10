@@ -8,6 +8,7 @@ import { saveDraftMemo, listDraftMemos, deleteDraftMemo, type DraftMemo } from "
 import QRCode from "qrcode";
 import { createDraftMemoPdf } from "@/lib/draft-memo-pdf.mjs";
 import { sharePdfFile } from "@/lib/pdf-sharing.mjs";
+import { getNativeBridge, savePdfNative, sharePdfNative } from "@/lib/native-pdf.mjs";
 import { generatedShopLogoDataUrl, getShopQrDestination, validateGoogleMapsUrl } from "@/lib/shop-branding.mjs";
 
 type Product = { id:string; name:string; unit:string; sale_price:number; is_active:boolean };
@@ -103,13 +104,16 @@ export default function DraftMemoPage(){
    setPdfFile(file);setPdfStatus("PDF ready. Download it or tap Share PDF to open your device share sheet.");setError("");
   }catch(cause){setPdfFile(null);setPdfStatus("");setError(cause instanceof Error?cause.message:"PDF generation failed.");}
  }
- function downloadPdf(){
+ async function downloadPdf(){
   if(!pdfFile){setPdfStatus("Generate the PDF first.");return;}
+  const native=await getNativeBridge();
+  if(native){try{const saved=await savePdfNative(pdfFile,native);setPdfStatus("PDF saved: "+saved.uri);}catch{setPdfStatus("Could not save the PDF. Use Share PDF instead.");}return;}
   const url=URL.createObjectURL(pdfFile);const anchor=document.createElement("a");anchor.href=url;anchor.download=pdfFile.name;document.body.appendChild(anchor);anchor.click();anchor.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  async function sharePdf(){
   if(!pdfFile){setPdfStatus("Generate the PDF first, then tap Share PDF.");return;}
-  const outcome=await sharePdfFile(pdfFile,navigator);
+  const native=await getNativeBridge();
+  const outcome=native?await sharePdfNative(pdfFile,native):await sharePdfFile(pdfFile,navigator);
   if(outcome.shared)setPdfStatus("Share sheet opened. Select WhatsApp if it is available on your device.");
   else if(outcome.reason==="unsupported")setPdfStatus("File sharing is not supported by this browser/device. Use Download PDF, then attach the saved PDF in WhatsApp.");
   else if(outcome.reason==="cancelled")setPdfStatus("Sharing was cancelled. Your PDF is still available to download.");
@@ -175,7 +179,7 @@ export default function DraftMemoPage(){
     </section>
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {saved&&<p className="text-sm text-green-700">Draft saved locally.</p>}
-    <div className="flex flex-wrap gap-2"><button className="btn-primary" type="button" onClick={save} disabled={!lines.length}>Save / Update Draft</button><button className="btn-secondary" type="button" onClick={generatePdf} disabled={!lines.length}>Generate PDF</button><button className="btn-secondary" type="button" onClick={downloadPdf} disabled={!pdfFile}>Download PDF</button><button className="btn-secondary" type="button" onClick={sharePdf} disabled={!pdfFile}>Share PDF</button><button className="btn-secondary" type="button" onClick={printMemo} disabled={!lines.length}>Print A6</button></div>{pdfStatus&&<p role="status" className="text-sm">{pdfStatus}</p>}
+    <div className="flex flex-wrap gap-2"><button className="btn-primary" type="button" onClick={save} disabled={!lines.length}>Save / Update Draft</button><button className="btn-secondary" type="button" onClick={generatePdf} disabled={!lines.length}>Generate PDF</button><button className="btn-secondary" type="button" onClick={()=>void downloadPdf()} disabled={!pdfFile}>Download PDF</button><button className="btn-secondary" type="button" onClick={sharePdf} disabled={!pdfFile}>Share PDF</button><button className="btn-secondary" type="button" onClick={printMemo} disabled={!lines.length}>Print A6</button></div>{pdfStatus&&<p role="status" className="text-sm">{pdfStatus}</p>}
    </section>
    <section className="card"><h2 className="font-bold">Saved bills / memos</h2>{drafts.length===0?<p className="muted mt-2">No drafts saved.</p>:<ul className="mt-3 space-y-2">{drafts.map(draft=><li key={draft.id} className="flex justify-between gap-2 border-b pb-2"><div><b>{draft.shop_name}</b><div className="muted text-xs">{draft.lines.length} products · {new Date(draft.updated_at||draft.created_at).toLocaleString()}</div></div><div className="flex gap-2"><button className="btn-secondary" type="button" onClick={()=>edit(draft)}>Edit</button><button className="text-red-600" type="button" onClick={()=>remove(draft.id)}>Delete</button></div></li>)}</ul>}</section>
   </div>

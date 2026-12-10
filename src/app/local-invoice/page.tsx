@@ -8,6 +8,7 @@ import { localFirstStore, getOrCreateLocalWorkspace, saveLocalWorkspace } from "
 import { backupToDrive, restoreFromDrive, disconnectDrive } from "@/lib/google-drive-backup.mjs";
 import { requestGoogleDriveAccessToken } from "@/lib/google-drive-oauth.mjs";
 import { sharePdfFile } from "@/lib/pdf-sharing.mjs";
+import { getNativeBridge, savePdfNative, sharePdfNative } from "@/lib/native-pdf.mjs";
 
 type Line = { name: string; quantity: string; unit: string; unitPrice: string };
 type Invoice = { id: string; workspace_id: string; status: "draft"; created_at: string; updated_at: string; revision: number; shop: { name: string; address: string; phone: string }; customer: { name: string; phone: string }; lines: Line[]; total_minor: number; pdf_artifact: null };
@@ -273,8 +274,18 @@ export default function LocalInvoicePage() {
     }
   }
 
-  function downloadPdf() {
+  async function downloadPdf() {
     if (!pdfFile) return;
+    const native = await getNativeBridge();
+    if (native) {
+      try {
+        const saved = await savePdfNative(pdfFile, native);
+        setStatus("PDF saved: " + saved.uri);
+      } catch {
+        setStatus("Could not save the PDF. Use Share PDF instead.");
+      }
+      return;
+    }
     const url = URL.createObjectURL(pdfFile);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -286,7 +297,8 @@ export default function LocalInvoicePage() {
 
   async function sharePdf() {
     if (!pdfFile) return;
-    const result = await sharePdfFile(pdfFile, navigator);
+    const native = await getNativeBridge();
+    const result = native ? await sharePdfNative(pdfFile, native) : await sharePdfFile(pdfFile, navigator);
     setStatus(result.shared
       ? "Device share sheet opened. Select an available app."
       : result.reason === "unsupported"
@@ -454,7 +466,7 @@ export default function LocalInvoicePage() {
         <div className="flex flex-wrap gap-2">
           <button className="btn-primary" type="button" onClick={()=>void saveDraft()} disabled={!calculation.valid||busy}>Save draft locally</button>
           <button className="btn-secondary" type="button" onClick={()=>void generatePdf()} disabled={!calculation.valid}>Generate A6 PDF</button>
-          <button className="btn-secondary" type="button" onClick={downloadPdf} disabled={!pdfFile}>Download PDF</button>
+          <button className="btn-secondary" type="button" onClick={()=>void downloadPdf()} disabled={!pdfFile}>Download PDF</button>
           <button className="btn-secondary" type="button" onClick={()=>void sharePdf()} disabled={!pdfFile}>Share PDF</button>
         </div>
         {!pdfFile&&<p className="muted text-xs">PDF is not stored as a stale artifact. Generate again after any content change.</p>}
