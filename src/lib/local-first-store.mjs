@@ -1,8 +1,15 @@
 import { shouldApplyBackupRecord, validateLocalBackup, validateLocalUnitPrice } from "./local-first-invoice.mjs";
 
 const DB_NAME = "dokantools-local-first";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const RECORD_STORES = ["invoices", "products", "customers"];
+
+// A menu item seeded from the preset catalogue may have no price yet (needs_price); every other product needs one.
+function validProductRecord(record) {
+  if (!record.name?.trim() || !record.unit?.trim()) return false;
+  if (record.needs_price === true && String(record.unitPrice ?? "").trim() === "") return true;
+  return validateLocalUnitPrice(record.unitPrice).valid;
+}
 
 export function assertLocalWorkspaceOwnership(record, workspaceId) {
   if (!workspaceId) throw new Error("WORKSPACE_ID_REQUIRED");
@@ -18,6 +25,9 @@ function openDb() {
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains("workspace")) db.createObjectStore("workspace", { keyPath: "id" });
+      // v2: per-workspace counters/flags (invoice sequence, one-time menu seeding). Kept out of the workspace record
+      // so a stale in-memory workspace object can never overwrite them.
+      if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "id" });
       for (const name of RECORD_STORES) {
         if (!db.objectStoreNames.contains(name)) {
           const store = db.createObjectStore(name, { keyPath: "id" });
@@ -112,7 +122,7 @@ async function listRecords(storeName, workspaceId) {
 async function putRecord(storeName, record, workspaceId, invalidatePdf = false, requireExisting = false) {
   if (!record?.id || !workspaceId) throw new Error("LOCAL_RECORD_ID_REQUIRED");
   if (record.workspace_id && record.workspace_id !== workspaceId) throw new Error("WORKSPACE_MISMATCH");
-  if (storeName === "products" && (!record.name?.trim() || !record.unit?.trim() || !validateLocalUnitPrice(record.unitPrice).valid)) throw new Error("INVALID_PRODUCT");
+  if (storeName === "products" && !validProductRecord(record)) throw new Error("INVALID_PRODUCT");
   const db = await openDb();
   const tx = db.transaction(storeName, "readwrite");
   const store = tx.objectStore(storeName);
@@ -187,7 +197,89 @@ async function deleteRecord(storeName, id, workspaceId) {
     db.close();
   }
 }
+const reqP = request => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error || new Error("LOCAL_DB_REQUEST_FAILED")); });
+export const invoiceSequenceOf = number => { const m = /^[A-Z]*-?(\d+)$/.exec(String(number ?? "")); return m ? Number(m[1]) : 0; };
+
+/**
+ * Assigns the next sequential invoice number (INV-000001, ...) to a saved draft, exactly once.
+ * One readwrite transaction covers the counter and the invoice: IndexedDB serialises overlapping readwrite
+ * transactions, so a double-tap or two tabs cannot hand out the same number twice, and a retry/reload returns the
+ * number already stored on the draft instead of consuming a new one.
+ */
+async function assignInvoiceNumber(invoiceId, workspaceId) {
+  if (!invoiceId || !workspaceId) throw new Error("LOCAL_RECORD_ID_REQUIRED");
+  const db = await openDb();
+  const tx = db.transaction(["invoices", "meta"], "readwrite");
+  const completion = transactionDone(tx).then(() => null, error => error);
+  try {
+    const invoices = tx.objectStore("invoices"), meta = tx.objectStore("meta");
+    const invoice = await reqP(invoices.get(invoiceId));
+    assertLocalWorkspaceOwnership(invoice, workspaceId);
+    if (invoice.invoice_number) { await completion; return { number: invoice.invoice_number, created: false }; }
+    const key = `${workspaceId}:invoice_seq`;
+    const counter = await reqP(meta.get(key));
+    const seq = Number(counter?.value || 0) + 1;
+    if (!Number.isSafeInteger(seq)) throw new Error("INVOICE_SEQUENCE_OVERFLOW");
+    const number = `INV-${String(seq).padStart(6, "0")}`;
+    meta.put({ id: key, value: seq });
+    invoices.put({ ...invoice, invoice_number: number, invoice_number_assigned_at: new Date().toISOString() });
+    const error = await completion; if (error) throw error;
+    return { number, created: true };
+  } catch (error) {
+    try { tx.abort(); } catch {}
+    await completion;
+    throw error;
+  } finally { db.close(); }
+}
+
+/** Seeds the menu once per workspace (flag + records in one transaction). Returns true only for the call that seeded. */
+async function seedMenuOnce(workspaceId, records) {
+  if (!workspaceId) throw new Error("WORKSPACE_ID_REQUIRED");
+  const db = await openDb();
+  const tx = db.transaction(["meta", "products"], "readwrite");
+  const completion = transactionDone(tx).then(() => null, error => error);
+  try {
+    const meta = tx.objectStore("meta"), key = `${workspaceId}:menu_seeded`;
+    if (await reqP(meta.get(key))) { await completion; return false; }
+    meta.put({ id: key, value: true, at: new Date().toISOString() });
+    const now = new Date().toISOString();
+    for (const r of records) {
+      if (r.workspace_id !== workspaceId || !validProductRecord(r)) throw new Error("INVALID_PRODUCT");
+      tx.objectStore("products").put({ ...r, created_at: now, updated_at: now });
+    }
+    const error = await completion; if (error) throw error;
+    return true;
+  } catch (error) {
+    try { tx.abort(); } catch {}
+    await completion;
+    throw error;
+  } finally { db.close(); }
+}
+
+async function putProducts(records, workspaceId) {
+  const db = await openDb();
+  const tx = db.transaction("products", "readwrite");
+  const completion = transactionDone(tx).then(() => null, error => error);
+  try {
+    const now = new Date().toISOString();
+    for (const r of records) {
+      if (r.workspace_id !== workspaceId || !validProductRecord(r)) throw new Error("INVALID_PRODUCT");
+      tx.objectStore("products").put({ ...r, updated_at: now, created_at: r.created_at || now });
+    }
+    const error = await completion; if (error) throw error;
+    return true;
+  } catch (error) {
+    try { tx.abort(); } catch {}
+    await completion;
+    throw error;
+  } finally { db.close(); }
+}
+
 export const localFirstStore = {
+  assignInvoiceNumber,
+  seedMenuOnce,
+  putProducts,
+  async getInvoiceCounter(workspaceId) { const db = await openDb(); const row = await reqP(db.transaction("meta").objectStore("meta").get(`${workspaceId}:invoice_seq`)); db.close(); return Number(row?.value || 0); },
   getInvoice: id => getRecord("invoices", id),
   listInvoices: workspaceId => listRecords("invoices", workspaceId),
   saveInvoice: (invoice, workspaceId) => putRecord("invoices", invoice, workspaceId, true),
@@ -216,7 +308,7 @@ export const localFirstStore = {
     validateLocalBackup(backup);
     if (!activeWorkspace?.id || !["merge", "replace"].includes(mode)) throw new Error("RESTORE_OPTIONS_INVALID");
     const db = await openDb();
-    const tx = db.transaction([...RECORD_STORES, "workspace"], "readwrite");
+    const tx = db.transaction([...RECORD_STORES, "workspace", "meta"], "readwrite");
     const putImportedWorkspace = () => {
       const workspaceStore = tx.objectStore("workspace");
       if (mode === "replace") {
@@ -274,6 +366,14 @@ export const localFirstStore = {
         };
         request.onerror = () => tx.abort();
       }
+    }
+    // Never let a restored backup lower the counter: raise it to the highest restored invoice number.
+    const restoredMax = Math.max(0, ...backup.data.invoices.map(i => invoiceSequenceOf(i.invoice_number)));
+    if (restoredMax > 0) {
+      const meta = tx.objectStore("meta"), key = `${activeWorkspace.id}:invoice_seq`;
+      const request = meta.get(key);
+      request.onsuccess = () => { if (Number(request.result?.value || 0) < restoredMax) meta.put({ id: key, value: restoredMax }); };
+      request.onerror = () => tx.abort();
     }
     await transactionDone(tx);
     db.close();
