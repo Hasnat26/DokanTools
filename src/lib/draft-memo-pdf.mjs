@@ -14,6 +14,7 @@ export class NonEnglishTextError extends Error {
     this.value = value;
   }
 }
+export const isPrintableEnglish = value => PRINTABLE.test(safe(value));
 const english = (value, field) => {
   const text = safe(value).replace(/\s+/g, " ");
   if (!PRINTABLE.test(text)) throw new NonEnglishTextError(field, text);
@@ -101,18 +102,18 @@ function draw(data, fs, paginate = false) {
     if (!PRINTABLE.test(safe(unit))) throw new NonEnglishTextError(`unit (line ${index + 1})`, safe(unit));
     const name = wrap(label, widths[0] - 1.5), q = wrap(qty, widths[1] - 1);
     const rows = Math.max(name.length, q.length);
-    if (y + rows * lh + 0.8 > bottomLimit) { newPage("continued"); tableHead(); }
+    if (y + rows * lh + 1.1 > bottomLimit) { newPage("continued"); tableHead(); }
     doc.text(name, xs[0], y);
     doc.text(q, xs[1] + widths[1] - 1, y, { align: "right" });
     doc.text(safe(line.unitPrice), xs[2] + widths[2] - 1, y, { align: "right" });
     doc.text(safe(line.lineTotal), xs[3] + widths[3], y, { align: "right" });
-    y += rows * lh + 0.8;
-    doc.setDrawColor(190, 190, 190); doc.line(M, y - 1.8, W - M, y - 1.8); doc.setDrawColor(0, 0, 0);
+    y += rows * lh + 1.1;
+    doc.setDrawColor(190, 190, 190); doc.line(M, y - 2.1, W - M, y - 2.1); doc.setDrawColor(0, 0, 0);
   }
   doc.setLineWidth(0.3); doc.line(M, y - 1.2, W - M, y - 1.2); y += 2;
 
   // ---- totals (kept together with the footer on the final page)
-  const needBelow = 52 + (data.qrDataUrl ? 21 : 0);
+  const needBelow = 62 + (data.qrDataUrl ? 21 : 0);
   if (paginate && y + needBelow > H) newPage("continued");
   const t = data.totals || {};
   const money = v => "BDT " + safe(v);
@@ -123,7 +124,9 @@ function draw(data, fs, paginate = false) {
   const tail = [["Paid", t.paid], ["Due", t.due]].filter(r => r[1] !== null && r[1] !== undefined && r[1] !== "");
   for (const [label, value] of tail) { set(label === "Due", fs + (label === "Due" ? 1 : 0)); doc.text(label, M, y); doc.text(money(value), W - M, y, { align: "right" }); y += lh + 1; }
   const method = data.payment?.method ? english(data.payment.method, "payment method") : "";
-  if (method) { set(false); doc.text("Payment Method", M, y); doc.text(method, W - M, y, { align: "right" }); y += lh + 1; }
+  const txnId = data.payment?.txnId ? english(data.payment.txnId, "transaction ID") : "";
+  if (method) { set(false); doc.text("Payment Method: " + method, M, y); y += lh + 1; }
+  if (txnId) { set(false); const tl = wrap("Txn ID: " + txnId, C); doc.text(tl, M, y); y += tl.length * lh + 1; }
 
   // ---- footer block, anchored to the bottom of the page
   const qr = data.qrDataUrl ? 15 : 0;
@@ -141,13 +144,18 @@ function draw(data, fs, paginate = false) {
   set(true, fs + 1.5); doc.text("Thank you for your visit!", W / 2, fy, { align: "center" }); fy += 3.8;
   set(false, 6); doc.text("This is a computer-generated invoice and requires no signature.", W / 2, fy, { align: "center" }); fy += 3.5;
   for (const n of note) { set(true, 6); doc.text(n, W / 2, fy, { align: "center" }); fy += 3.5; }
+  // Continuation pages: stamp "Page x/y" on every page once the total is known.
+  const pages = doc.getNumberOfPages();
+  if (pages > 1) for (let i = 1; i <= pages; i++) { doc.setPage(i); set(false, 6); doc.text(`Page ${i}/${pages}`, W - M, H - 2.5, { align: "right" }); }
   return doc;
 }
 
 export function createDraftMemoPdf(data) {
   let lastError;
   const allowContinuation = data?.allowContinuation === true;
-  for (const fs of SIZES) {
+  // With continuation enabled we keep a legibility floor of 6.5 pt on the single-slip attempt (shrinking to 5.5 pt
+  // would squeeze ~20 rows onto one slip); beyond that the table continues on the next page.
+  for (const fs of allowContinuation ? SIZES.filter(size => size >= 6.5) : SIZES) {
     try {
       const doc = draw(data, fs);
       if (doc.getNumberOfPages() !== 1) throw new Error("A6 PDF must remain one page.");
