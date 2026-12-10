@@ -94,30 +94,31 @@ test("local invoice workspace persists and calculates offline without Supabase",
     if (url.includes("/api/invoices") || url.includes("supabase.co") || url.includes(":54321")) forbiddenRequests.push(url);
   });
   await page.goto(new URL("/local-invoice/", baseURL).toString());
-  await expect(page.getByRole("heading", { name: "Local Invoice Workspace" })).toBeVisible();
-  await page.getByLabel("Shop name").fill("Local-Only QA Shop");
-  await page.getByLabel("Address").fill("Local address");
-  await page.getByRole("textbox", { name: "Phone", exact: true }).fill("01700000000");
-  await page.getByRole("button", { name: "Save shop profile locally" }).click();
-  await page.getByLabel("Customer name").fill("Local QA Customer");
-  await page.getByLabel("Customer phone").fill("01800000000");
-  await page.getByLabel("Item").fill("Offline QA Product");
-  await page.getByTestId("local-invoice-line").first().getByLabel("Unit", { exact: true }).fill("pcs");
-  await page.getByLabel("Quantity").fill("2");
-  await page.getByLabel("Unit price (BDT)").fill("15.50");
-  await expect(page.getByText("Total", { exact: true }).last()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "স্থানীয় ইনভয়েস ওয়ার্কস্পেস" })).toBeVisible();
+  await page.getByLabel("দোকানের নাম (ইংরেজিতে)").fill("Local-Only QA Shop");
+  await page.getByLabel("ঠিকানা (ইংরেজিতে)").fill("Local address");
+  await page.getByRole("textbox", { name: "ফোন", exact: true }).fill("01700000000");
+  await page.getByRole("button", { name: "দোকানের তথ্য সংরক্ষণ করুন" }).click();
+  await page.getByLabel("গ্রাহকের নাম (ঐচ্ছিক", { exact: false }).fill("Local QA Customer");
+  await page.getByLabel("গ্রাহকের ফোন (ঐচ্ছিক)").fill("01800000000");
+  await page.getByLabel("পণ্য", { exact: true }).fill("Offline QA Product");
+  await page.getByLabel("ইংরেজি নাম (ইনভয়েসে ছাপা হবে)").fill("Offline QA Product");
+  await page.getByTestId("local-invoice-line").first().getByLabel("ইউনিট", { exact: true }).fill("pcs");
+  await page.getByLabel("পরিমাণ", { exact: true }).fill("2");
+  await page.getByLabel("একক দাম (টাকা)").fill("15.50");
+  await expect(page.getByText("মোট", { exact: true }).last()).toBeVisible();
   await expect(page.getByText("BDT 31.00", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Save draft locally" }).click();
-  await expect(page.getByRole("status")).toContainText("Draft saved locally in IndexedDB");
+  await page.getByRole("button", { name: "ড্রাফট সংরক্ষণ করুন" }).click();
+  await expect(page.getByRole("status")).toContainText("ড্রাফট এই ডিভাইসে (IndexedDB) সংরক্ষিত");
   await page.reload();
   await expect(page.getByText("Local QA Customer", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
-  await expect(page.getByLabel("Item")).toHaveValue("Offline QA Product");
-  await expect(page.getByLabel("Quantity")).toHaveValue("2");
-  await page.getByRole("button", { name: "Generate A6 PDF" }).click();
-  await expect(page.getByRole("status")).toContainText("A6 PDF generated in this browser");
+  await page.getByRole("button", { name: "সম্পাদনা", exact: true }).first().click();
+  await expect(page.getByLabel("পণ্য", { exact: true })).toHaveValue("Offline QA Product");
+  await expect(page.getByLabel("পরিমাণ", { exact: true })).toHaveValue("2");
+  await page.getByRole("button", { name: "A6 PDF তৈরি করুন" }).click();
+  await expect(page.getByRole("status")).toContainText("এই ব্রাউজারে তৈরি হয়েছে");
   const pdfDownload = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download PDF" }).click();
+  await page.getByRole("button", { name: "PDF ডাউনলোড" }).click();
   const pdf = await pdfDownload;
   const path = await pdf.path();
   expect(path).toBeTruthy();
@@ -141,18 +142,18 @@ test("local invoice workspace persists and calculates offline without Supabase",
   expect(cachedShellAndAssets.staticAssetCount).toBeGreaterThan(0);
   await page.context().setOffline(true);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Local Invoice Workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "স্থানীয় ইনভয়েস ওয়ার্কস্পেস" })).toBeVisible();
   // A reload opens a fresh editor; explicitly reopen the IndexedDB draft from the saved-drafts list while offline.
   await expect(page.getByText("Local QA Customer", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
-  await expect(page.getByRole("status")).toContainText("Draft loaded from IndexedDB");
-  await expect(page.getByLabel("Item")).toHaveValue("Offline QA Product");
-  await page.getByLabel("Quantity").fill("3");
+  await page.getByRole("button", { name: "সম্পাদনা", exact: true }).first().click();
+  await expect(page.getByRole("status")).toContainText("ড্রাফট লোড হয়েছে");
+  await expect(page.getByLabel("পণ্য", { exact: true })).toHaveValue("Offline QA Product");
+  await page.getByLabel("পরিমাণ", { exact: true }).fill("3");
   await expect(page.getByText("BDT 46.50", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Generate A6 PDF" }).click();
-  await expect(page.getByRole("status")).toContainText("A6 PDF generated in this browser");
+  await page.getByRole("button", { name: "A6 PDF তৈরি করুন" }).click();
+  await expect(page.getByRole("status")).toContainText("এই ব্রাউজারে তৈরি হয়েছে");
   const offlineDownload = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download PDF" }).click();
+  await page.getByRole("button", { name: "PDF ডাউনলোড" }).click();
   const offlinePdf = await offlineDownload;
   expect((await readFile(await offlinePdf.path())).subarray(0, 5).toString("ascii")).toBe("%PDF-");
   await page.context().setOffline(false);
@@ -163,7 +164,7 @@ test("local invoice workspace persists and calculates offline without Supabase",
   const isolatedContext = await browser.newContext();
   const isolatedPage = await isolatedContext.newPage();
   await isolatedPage.goto(new URL("/local-invoice/", baseURL).toString());
-  await expect(isolatedPage.getByRole("heading", { name: "Local Invoice Workspace" })).toBeVisible();
+  await expect(isolatedPage.getByRole("heading", { name: "স্থানীয় ইনভয়েস ওয়ার্কস্পেস" })).toBeVisible();
   await expect(isolatedPage.getByText("No local drafts yet.", { exact: true })).toBeVisible();
   await isolatedContext.close();
 });
@@ -173,79 +174,81 @@ test("local Product and Customer CRUD persists and protects saved invoice snapsh
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(new URL("/local-invoice/", baseURL).toString());
-  await expect(page.getByRole("heading", { name: "Local Invoice Workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "স্থানীয় ইনভয়েস ওয়ার্কস্পেস" })).toBeVisible();
 
   // Create synthetic catalogue records only.
-  await page.getByLabel("Product name").fill("QA CRUD Product Original");
-  await page.getByLabel("Product unit").fill("box");
-  await page.getByLabel("Product price").fill("0");
-  await page.getByRole("button", { name: "Create Product" }).click();
-  await expect(page.getByRole("alert")).toContainText("Unit price must be greater than zero");
+  await page.getByLabel("দোকানের নাম (ইংরেজিতে)").fill("QA Shop");
+  await page.getByLabel("মেনু আইটেমের নাম (বাংলা)").fill("QA CRUD Product Original");
+  await page.getByLabel("মেনু আইটেমের ইংরেজি নাম").fill("QA CRUD Product Original");
+  await page.getByLabel("মেনু আইটেমের ইউনিট").fill("box");
+  await page.getByLabel("মেনু আইটেমের দাম").fill("0");
+  await page.getByRole("button", { name: "আইটেম যোগ করুন" }).click();
+  await expect(page.getByRole("alert")).toContainText("দাম শূন্যের বেশি হতে হবে");
   await expect(page.getByText("QA CRUD Product Original", { exact: true })).toHaveCount(0);
-  await page.getByLabel("Product price").fill("25.50");
-  await page.getByRole("button", { name: "Create Product" }).click();
+  await page.getByLabel("মেনু আইটেমের দাম").fill("25.50");
+  await page.getByRole("button", { name: "আইটেম যোগ করুন" }).click();
   await expect(page.getByText("QA CRUD Product Original", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Customer catalogue name").fill("QA CRUD Customer Original");
-  await page.getByLabel("Customer catalogue phone").fill("01000000071");
-  await page.getByRole("button", { name: "Create Customer" }).click();
+  await page.getByLabel("গ্রাহক তালিকার নাম").fill("QA CRUD Customer Original");
+  await page.getByLabel("গ্রাহক তালিকার ফোন").fill("01000000071");
+  await page.getByRole("button", { name: "গ্রাহক যোগ করুন" }).click();
   await expect(page.getByText("QA CRUD Customer Original", { exact: true })).toBeVisible();
 
   // Duplicate phone is warned about, but an explicit confirmation creates a separate stable-ID record.
-  await page.getByLabel("Customer catalogue name").fill("QA CRUD Customer Duplicate");
-  await page.getByLabel("Customer catalogue phone").fill("01000000071");
+  await page.getByLabel("গ্রাহক তালিকার নাম").fill("QA CRUD Customer Duplicate");
+  await page.getByLabel("গ্রাহক তালিকার ফোন").fill("01000000071");
   page.once("dialog", dialog => dialog.accept());
-  await page.getByRole("button", { name: "Create Customer" }).click();
+  await page.getByRole("button", { name: "গ্রাহক যোগ করুন" }).click();
   await expect(page.getByText("QA CRUD Customer Duplicate", { exact: true })).toBeVisible();
 
   const customerRow = page.locator("div.rounded.border.p-2").filter({ hasText: "QA CRUD Customer Original" }).first();
-  await customerRow.getByRole("button", { name: "Use" }).click();
+  await customerRow.getByRole("button", { name: "ব্যবহার" }).click();
   const productRow = page.locator("div.rounded.border.p-2").filter({ hasText: "QA CRUD Product Original" }).first();
-  await productRow.getByRole("button", { name: "Add to invoice" }).click();
-  await page.getByRole("button", { name: "Save draft locally" }).click();
-  await expect(page.getByRole("status")).toContainText("Draft saved locally in IndexedDB");
+  await productRow.getByRole("button", { name: "ইনভয়েসে যোগ" }).click();
+  await page.getByRole("button", { name: "ড্রাফট সংরক্ষণ করুন" }).click();
+  await expect(page.getByRole("status")).toContainText("ড্রাফট এই ডিভাইসে (IndexedDB) সংরক্ষিত");
 
   // Edit catalogue records; the saved invoice must retain the original copied values.
-  await productRow.getByRole("button", { name: "Edit" }).click();
-  await page.getByLabel("Product name").fill("QA CRUD Product Updated");
-  await page.getByLabel("Product unit").fill("pack");
-  await page.getByLabel("Product price").fill("99.00");
-  await page.getByRole("button", { name: "Update Product" }).click();
+  await productRow.getByRole("button", { name: "সম্পাদনা" }).click();
+  await page.getByLabel("মেনু আইটেমের নাম (বাংলা)").fill("QA CRUD Product Updated");
+  await page.getByLabel("মেনু আইটেমের ইউনিট").fill("pack");
+  await page.getByLabel("মেনু আইটেমের দাম").fill("99.00");
+  await page.getByRole("button", { name: "আইটেম হালনাগাদ" }).click();
 
   const customerUpdatedRow = page.locator("div.rounded.border.p-2").filter({ hasText: "QA CRUD Customer Original" }).first();
-  await customerUpdatedRow.getByRole("button", { name: "Edit" }).click();
-  await page.getByLabel("Customer catalogue name").fill("QA CRUD Customer Updated");
-  await page.getByLabel("Customer catalogue phone").fill("01000000072");
-  await page.getByRole("button", { name: "Update Customer" }).click();
+  await customerUpdatedRow.getByRole("button", { name: "সম্পাদনা" }).click();
+  await page.getByLabel("গ্রাহক তালিকার নাম").fill("QA CRUD Customer Updated");
+  await page.getByLabel("গ্রাহক তালিকার ফোন").fill("01000000072");
+  await page.getByRole("button", { name: "গ্রাহক হালনাগাদ" }).click();
 
-  const draftsSection = page.getByRole("heading", { name: /Saved drafts/ }).locator("xpath=..");
-  await draftsSection.getByRole("button", { name: "Edit" }).first().click();
-  await expect(page.getByLabel("Customer name")).toHaveValue("QA CRUD Customer Original");
-  await expect(page.getByLabel("Customer phone")).toHaveValue("01000000071");
-  await expect(page.getByLabel("Item")).toHaveValue("QA CRUD Product Original");
-  await expect(page.getByLabel("Unit", { exact: true }).first()).toHaveValue("box");
-  await expect(page.getByLabel("Unit price (BDT)")).toHaveValue("25.50");
-  await expect(page.getByLabel("Quantity")).toHaveValue("1");
+  const draftsSection = page.getByRole("heading", { name: /সংরক্ষিত ড্রাফট/ }).locator("xpath=..");
+  await draftsSection.getByRole("button", { name: "সম্পাদনা" }).first().click();
+  await expect(page.getByLabel("গ্রাহকের নাম (ঐচ্ছিক", { exact: false })).toHaveValue("QA CRUD Customer Original");
+  await expect(page.getByLabel("গ্রাহকের ফোন (ঐচ্ছিক)")).toHaveValue("01000000071");
+  await expect(page.getByLabel("পণ্য", { exact: true })).toHaveValue("QA CRUD Product Original");
+  await expect(page.getByLabel("ইউনিট", { exact: true }).first()).toHaveValue("box");
+  await expect(page.getByLabel("একক দাম (টাকা)")).toHaveValue("25.50");
+  await expect(page.getByLabel("পরিমাণ", { exact: true })).toHaveValue("1");
   await expect(page.getByText("BDT 25.50", { exact: true })).toBeVisible();
 
   // Delete catalogue records; draft snapshots must still be recoverable.
   const updatedProductRow = page.locator("div.rounded.border.p-2").filter({ hasText: "QA CRUD Product Updated" }).first();
   page.once("dialog", dialog => dialog.accept());
-  await updatedProductRow.getByRole("button", { name: "Delete" }).click();
+  await updatedProductRow.getByRole("button", { name: "মুছুন" }).click();
   const updatedCustomerRow2 = page.locator("div.rounded.border.p-2").filter({ hasText: "QA CRUD Customer Updated" }).first();
   page.once("dialog", dialog => dialog.accept());
-  await updatedCustomerRow2.getByRole("button", { name: "Delete" }).click();
+  await updatedCustomerRow2.getByRole("button", { name: "মুছুন" }).click();
 
-  await draftsSection.getByRole("button", { name: "Edit" }).first().click();
-  await expect(page.getByLabel("Customer name")).toHaveValue("QA CRUD Customer Original");
-  await expect(page.getByLabel("Customer phone")).toHaveValue("01000000071");
-  await expect(page.getByLabel("Item")).toHaveValue("QA CRUD Product Original");
-  await expect(page.getByLabel("Unit", { exact: true }).first()).toHaveValue("box");
-  await expect(page.getByLabel("Unit price (BDT)")).toHaveValue("25.50");
-  await page.getByRole("button", { name: "Generate A6 PDF" }).click();
-  await expect(page.getByRole("status")).toContainText("A6 PDF generated in this browser");
+  await draftsSection.getByRole("button", { name: "সম্পাদনা" }).first().click();
+  await expect(page.getByLabel("গ্রাহকের নাম (ঐচ্ছিক", { exact: false })).toHaveValue("QA CRUD Customer Original");
+  await expect(page.getByLabel("গ্রাহকের ফোন (ঐচ্ছিক)")).toHaveValue("01000000071");
+  await expect(page.getByLabel("পণ্য", { exact: true })).toHaveValue("QA CRUD Product Original");
+  await expect(page.getByLabel("ইউনিট", { exact: true }).first()).toHaveValue("box");
+  await expect(page.getByLabel("একক দাম (টাকা)")).toHaveValue("25.50");
+  await page.getByRole("button", { name: "A6 PDF তৈরি করুন" }).click();
+  await expect(page.getByRole("status")).toContainText("এই ব্রাউজারে তৈরি হয়েছে");
   const downloadEvent = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download PDF" }).click();
+  await page.getByRole("button", { name: "PDF ডাউনলোড" }).click();
   const download = await downloadEvent;
   const pdfPath = await download.path();
   expect(pdfPath).toBeTruthy();
@@ -596,9 +599,9 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
       await select.selectOption(firstId);
       await select.selectOption(secondId);
       await expect(page.getByTestId("bill-line")).toHaveCount(2);
-      await page.getByLabel("Quantity").nth(0).fill("2");
+      await page.getByLabel("পরিমাণ", { exact: true }).nth(0).fill("2");
       await page.getByLabel("Unit price").nth(0).fill("12.50");
-      await page.getByLabel("Quantity").nth(1).fill("2");
+      await page.getByLabel("পরিমাণ", { exact: true }).nth(1).fill("2");
       await page.getByLabel("Unit price").nth(1).fill("4.25");
       await total("subtotal", "33.50");
       await total("grand-total", "33.50");
@@ -664,19 +667,19 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
       await total("grand-total", "35.75");
       await page.getByLabel("Enable paid and due").check();
       await total("due", "15.75");
-      await page.getByLabel("Quantity").nth(0).fill("0");
+      await page.getByLabel("পরিমাণ", { exact: true }).nth(0).fill("0");
       await expect(
         page.getByText(
           "Quantity must be greater than zero and use up to 3 decimal places.",
         ),
       ).toBeVisible();
-      await page.getByLabel("Quantity").nth(0).fill("1.0001");
+      await page.getByLabel("পরিমাণ", { exact: true }).nth(0).fill("1.0001");
       await expect(
         page.getByText(
           "Quantity must be greater than zero and use up to 3 decimal places.",
         ),
       ).toBeVisible();
-      await page.getByLabel("Quantity").nth(0).fill("2");
+      await page.getByLabel("পরিমাণ", { exact: true }).nth(0).fill("2");
       await page.getByLabel("Unit price").nth(1).fill("-1");
       await expect(
         page.getByText(
@@ -690,7 +693,7 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
         ),
       ).toBeVisible();
       await page.getByLabel("Unit price").nth(1).fill("5.00");
-      await page.getByLabel("Quantity").nth(0).fill("3");
+      await page.getByLabel("পরিমাণ", { exact: true }).nth(0).fill("3");
       await total("subtotal", "47.50");
       await total("discount", "1.00");
       await total("tax", "4.65");
@@ -701,14 +704,14 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
       await expect(page.getByText("Draft saved locally.")).toBeVisible();
       await page.reload();
       await expect(page.getByText("2 products")).toBeVisible();
-      await page.getByRole("button", { name: "Edit" }).click();
+      await page.getByRole("button", { name: "সম্পাদনা" }).click();
       await expect(page.getByLabel("Enable discount")).toBeChecked();
       await expect(page.getByLabel("Discount amount")).toHaveValue("1.00");
       await expect(page.getByLabel("Enable VAT or tax")).toBeChecked();
       await expect(page.getByLabel("Tax rate")).toHaveValue("10.00");
       await expect(page.getByLabel("Enable paid and due")).toBeChecked();
       await expect(page.getByLabel("Amount paid")).toHaveValue("20.00");
-      await expect(page.getByLabel("Quantity").nth(0)).toHaveValue("3");
+      await expect(page.getByLabel("পরিমাণ", { exact: true }).nth(0)).toHaveValue("3");
       await expect(page.getByLabel("Unit price").nth(1)).toHaveValue("5.00");
       await total("subtotal", "47.50");
       await total("grand-total", "51.15");
@@ -716,7 +719,7 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
       await page.getByRole("button", { name: "Save / Update Draft" }).click();
       await expect(page.getByText("Draft saved locally.")).toBeVisible();
       await page.reload();
-      await page.getByRole("button", { name: "Edit" }).click();
+      await page.getByRole("button", { name: "সম্পাদনা" }).click();
       await total("grand-total", "51.15");
       await total("due", "31.15");
     });
@@ -766,13 +769,13 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
         // P2 regression: removing a line invalidates the prior PDF for both Download and Share.
         await page.getByTestId("bill-line").nth(1).getByRole("button", { name: "Remove" }).click();
         await expect(page.getByTestId("bill-line")).toHaveCount(1);
-        await expect(page.getByRole("button", { name: "Download PDF", exact: true })).toBeDisabled();
-        await expect(page.getByRole("button", { name: "Share PDF", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "PDF ডাউনলোড", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "PDF শেয়ার", exact: true })).toBeDisabled();
         await total("grand-total", "40.15");
         await page.getByRole("button", { name: "Generate PDF", exact: true }).click();
         await expect(page.getByRole("status")).toContainText("PDF ready");
         const updatedDownloadPromise = page.waitForEvent("download");
-        await page.getByRole("button", { name: "Download PDF", exact: true }).click();
+        await page.getByRole("button", { name: "PDF ডাউনলোড", exact: true }).click();
         const updatedDownload = await updatedDownloadPromise;
         const updatedPdfPath = await updatedDownload.path();
         expect(updatedPdfPath).toBeTruthy();
@@ -785,14 +788,14 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
         const secondOptionValue = await productSelect.locator("option").filter({ hasText: secondProduct }).getAttribute("value");
         expect(secondOptionValue).toBeTruthy();
         await productSelect.selectOption(secondOptionValue);
-        await page.getByLabel("Quantity").nth(1).fill("2");
+        await page.getByLabel("পরিমাণ", { exact: true }).nth(1).fill("2");
         await page.getByLabel("Unit price").nth(1).fill("5.00");
-        await expect(page.getByRole("button", { name: "Download PDF", exact: true })).toBeDisabled();
-        await expect(page.getByRole("button", { name: "Share PDF", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "PDF ডাউনলোড", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "PDF শেয়ার", exact: true })).toBeDisabled();
         await page.getByRole("button", { name: "Generate PDF", exact: true }).click();
         await expect(page.getByRole("status")).toContainText("PDF ready");
         const downloadPromise = page.waitForEvent("download");
-        await page.getByRole("button", { name: "Download PDF", exact: true }).click();
+        await page.getByRole("button", { name: "PDF ডাউনলোড", exact: true }).click();
         const download = await downloadPromise;
         expect(download.suggestedFilename()).toMatch(/\.pdf$/i);
         const downloadedPath = await download.path();
@@ -805,7 +808,7 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
           Object.defineProperty(navigator, "canShare", { configurable: true, value: payload => !!payload?.files?.length });
           Object.defineProperty(navigator, "share", { configurable: true, value: async payload => { window.__nativeSharePayload = payload; } });
         });
-        await page.getByRole("button", { name: "Share PDF", exact: true }).click();
+        await page.getByRole("button", { name: "PDF শেয়ার", exact: true }).click();
         await expect(page.getByRole("status")).toContainText("Share sheet opened");
         const shared = await page.evaluate(async () => { const file = window.__nativeSharePayload.files[0]; const bytes = new Uint8Array(await file.arrayBuffer()); return { type:file.type, signature:new TextDecoder().decode(bytes.slice(0,5)), bytes:Array.from(bytes) }; });
         expect(shared.type).toBe("application/pdf");
@@ -814,9 +817,9 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
         expect(sharedBytes.byteLength).toBe(downloadedBytes.byteLength);
         expect(createHash("sha256").update(sharedBytes).digest("hex")).toBe(downloadedSha256);
         await page.evaluate(() => Object.defineProperty(navigator, "canShare", { configurable: true, value: () => false }));
-        await page.getByRole("button", { name: "Share PDF", exact: true }).click();
+        await page.getByRole("button", { name: "PDF শেয়ার", exact: true }).click();
         await expect(page.getByRole("status")).toContainText("not supported");
-        await expect(page.getByRole("button", { name: "Download PDF", exact: true })).toBeEnabled();
+        await expect(page.getByRole("button", { name: "PDF ডাউনলোড", exact: true })).toBeEnabled();
       });
       await mkdir(dirname(pdfPath), { recursive: true });
       await page.emulateMedia({ media: "screen" });
@@ -897,7 +900,7 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
     });
     await test.step("7. Delete saved draft, category and both products", async () => {
       page.once("dialog", (dialog) => dialog.accept());
-      await page.getByRole("button", { name: "Delete" }).click();
+      await page.getByRole("button", { name: "মুছুন" }).click();
       await expect(page.getByText("No drafts saved.")).toBeVisible();
       await page.goto(new URL("/dashboard/catalog", baseURL).toString());
       let inputs = page.getByLabel("পণ্যের নাম", { exact: true });
@@ -974,19 +977,21 @@ test("local A6 PDF is regenerated after edits and device file sharing is invoked
     });
   });
   await page.goto(new URL("/local-invoice/", baseURL).toString());
-  await expect(page.getByRole("heading", { name: "Local Invoice Workspace" })).toBeVisible();
-  await page.getByLabel("Customer name").fill("Share QA Customer");
-  await page.getByLabel("Item").fill("Share QA Item");
-  await page.getByTestId("local-invoice-line").first().getByLabel("Unit", { exact: true }).fill("pc");
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByLabel("Unit price (BDT)").fill("20");
-  await page.getByRole("button", { name: "Generate A6 PDF" }).click();
-  await expect(page.getByRole("button", { name: "Share PDF" })).toBeEnabled();
-  await page.getByRole("button", { name: "Share PDF" }).click();
-  await expect(page.getByRole("status")).toContainText("Device share sheet opened");
+  await expect(page.getByRole("heading", { name: "স্থানীয় ইনভয়েস ওয়ার্কস্পেস" })).toBeVisible();
+  await page.getByLabel("গ্রাহকের নাম (ঐচ্ছিক", { exact: false }).fill("Share QA Customer");
+  await page.getByLabel("দোকানের নাম (ইংরেজিতে)").fill("QA Shop");
+  await page.getByLabel("পণ্য", { exact: true }).fill("Share QA Item");
+  await page.getByLabel("ইংরেজি নাম (ইনভয়েসে ছাপা হবে)").fill("Share QA Item");
+  await page.getByTestId("local-invoice-line").first().getByLabel("ইউনিট", { exact: true }).fill("pc");
+  await page.getByLabel("পরিমাণ", { exact: true }).fill("1");
+  await page.getByLabel("একক দাম (টাকা)").fill("20");
+  await page.getByRole("button", { name: "A6 PDF তৈরি করুন" }).click();
+  await expect(page.getByRole("button", { name: "PDF শেয়ার" })).toBeEnabled();
+  await page.getByRole("button", { name: "PDF শেয়ার" }).click();
+  await expect(page.getByRole("status")).toContainText("শেয়ার মেনু খুলেছে");
   expect(await page.evaluate(() => window.__dokantoolsSharedFileName)).toMatch(/\.pdf$/);
-  await page.getByLabel("Quantity").fill("2");
-  await expect(page.getByRole("button", { name: "Share PDF" })).toBeDisabled();
-  await page.getByRole("button", { name: "Generate A6 PDF" }).click();
-  await expect(page.getByRole("button", { name: "Share PDF" })).toBeEnabled();
+  await page.getByLabel("পরিমাণ", { exact: true }).fill("2");
+  await expect(page.getByRole("button", { name: "PDF শেয়ার" })).toBeDisabled();
+  await page.getByRole("button", { name: "A6 PDF তৈরি করুন" }).click();
+  await expect(page.getByRole("button", { name: "PDF শেয়ার" })).toBeEnabled();
 });
