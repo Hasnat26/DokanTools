@@ -1,4 +1,22 @@
-# DokanTools — reliability-foundation pilot build
+<div align="center">
+
+<img src="assets/social/cover.svg" alt="DokanTools pilot: sales, stock and customer ledgers for small shops" width="100%">
+
+# DokanTools
+
+**Mobile-first shop operations for small retailers in Bangladesh.**
+
+![Pilot build](https://img.shields.io/badge/Status-Pilot%20build-d89a36?style=for-the-badge)
+![Next.js](https://img.shields.io/badge/Next.js-15-111827?style=for-the-badge&logo=next.js)
+![Supabase](https://img.shields.io/badge/Supabase-Backend-3ecf8e?style=for-the-badge&logo=supabase&logoColor=white)
+
+[Overview](#overview) · [Changes](#what-changed-in-this-revision) · [Run locally](#run-locally) · [Verification](#verification-commands)
+
+</div>
+
+---
+
+## Overview
 
 DokanTools is a mobile-first starter for small shops in Bangladesh. This revision focuses on the current planning milestone: safer transaction writes, shop-level privacy, inventory movement history, idempotent retries, and repeatable domain tests.
 
