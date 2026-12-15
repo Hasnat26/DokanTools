@@ -10,7 +10,7 @@
 ![Next.js](https://img.shields.io/badge/Next.js-15-111827?style=for-the-badge&logo=next.js)
 ![Supabase](https://img.shields.io/badge/Supabase-Backend-3ecf8e?style=for-the-badge&logo=supabase&logoColor=white)
 
-[Overview](#overview) · [Changes](#what-changed-in-this-revision) · [Run locally](#run-locally) · [Verification](#verification-commands)
+[Overview](#overview) · [Features](#features) · [Run locally](#run-locally) · [Verification](#verification-commands) · [Changelog](CHANGELOG.md) · [License](#license)
 
 </div>
 
@@ -18,21 +18,24 @@
 
 ## Overview
 
-DokanTools is a mobile-first starter for small shops in Bangladesh. This revision focuses on the current planning milestone: safer transaction writes, shop-level privacy, inventory movement history, idempotent retries, and repeatable domain tests.
+DokanTools is an open-source web app that helps small shops in Bangladesh record sales memos, track stock and keep customer due (credit) ledgers from a phone. The interface is in Bangla.
+
+**Who it is for:** small retail shop owners in Bangladesh who want sales, stock and customer dues in one place on their phone.
+
+<!-- SCREENSHOT: add a phone screenshot of the memo screen and the stock list here (docs/screenshot.png), with no real customer names or numbers. -->
+
+## Features
+
+- **Sales memos:** create a memo and deduct stock in one database transaction; a failed stock check rolls both back.
+- **Stock:** opening stock, sales and stock-count corrections all leave a movement record.
+- **Customer due ledger:** memo dues and customer payments are posted to each customer's ledger.
+- **Retry-safe writes:** each operation carries a request ID, so a retried request does not post twice.
+- **Audit trail:** memo, ledger and inventory changes are recorded as audit events.
+- **Optional public shop page:** shows only the products the owner chooses to publish, with no customer data.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each revision.
 
 > **Pilot status:** not production-ready. The SQL migration must be applied to a configured Supabase project, the application must be built in an environment with dependencies installed, and staging/authenticated tests must pass before real business records are used.
-
-## What changed in this revision
-
-- Memo creation and stock deduction now use one database RPC transaction. A failed stock check rolls back the memo and stock movements together.
-- Memo sales, stock creation, stock-count corrections, and customer ledger entries have stable request IDs to prevent a retry in the same draft/session from posting the same operation twice.
-- Stock quantity changes go through an audited adjustment RPC; opening stock and sales create stock-movement records.
-- Memo due is written to the customer due ledger in the same database transaction; a due-bearing memo requires a selected or newly identified customer. Customer payments cannot exceed the currently recorded ledger balance, and idempotent retries are resolved before that balance check.
-- Audit events record memo creation, customer due/payment entries, inventory creation, stock adjustment and inventory metadata changes. Customer/shop deletion is blocked from the ordinary app so a casual delete cannot cascade away financial history.
-- A stock item’s base unit cannot be changed in this pilot build and sale units must match the stock unit; implicit kg/pack/piece conversion is deliberately blocked until explicit conversion rules are implemented.
-- Public sharing is opt-in at the shop level. Only explicitly published products appear in a narrow public view. Raw shop profiles, inventory rows, memo summaries, item catalog rows and customer due balances are not exposed anonymously.
-- Fixed Free/Pro quotas and an unverified subscription price are removed from user-facing screens pending real infrastructure-cost measurement.
-- A dependency-free deterministic domain test suite and CPU-only microbenchmark are included.
 
 ## Run locally
 
@@ -117,3 +120,7 @@ Run one command at a time when diagnosing failures. See [`START_HERE_BN.md`](./S
 3. Do not repeat a payment or sale until the previous operation status is checked.
 4. Keep tenant isolation and basic data protection independent of future paid plans.
 5. Expand pilot access only after critical data isolation, idempotency, stock/accounting, sync/recovery and usability acceptance tests pass.
+
+## License
+
+[MIT](LICENSE).
