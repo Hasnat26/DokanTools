@@ -1,6 +1,8 @@
 # DokanTools — Project Source of Truth (SSOT)
 
-**Repository:** `Hasnat26/DokanTools` (private)  
+> **Location:** moved from the repository root to `docs/internal/` when the repository became public. Historical records below that name root paths or blob SHAs describe the state at that time.
+
+**Repository:** `Hasnat26/DokanTools` (public)  
 **Default branch:** `main`  
 **Document:** `PROJECT_SOURCE_OF_TRUTH.md`  
 **Status:** ACTIVE ON MAIN  
@@ -18,10 +20,10 @@
 
 ## 1. Single authoritative entry point
 
-All workers MUST read the repository-root `WORKER_SINGLE_SOURCE_OF_TRUTH.md` first, then this file, from the same exact Git commit before beginning any work.
+All workers MUST read `docs/internal/WORKER_SINGLE_SOURCE_OF_TRUTH.md` first, then this file, from the same exact Git commit before beginning any work.
 
-- Worker instruction: `WORKER_SINGLE_SOURCE_OF_TRUTH.md`
-- Project authority register: `PROJECT_SOURCE_OF_TRUTH.md`
+- Worker instruction: `docs/internal/WORKER_SINGLE_SOURCE_OF_TRUTH.md`
+- Project authority register: `docs/internal/PROJECT_SOURCE_OF_TRUTH.md`
 - The project-wide governance baseline is ACTIVE ON MAIN following PM approval and merge of PR #21.
 - PR #21 reviewed head: `10bf1fb4c7687d2223e17c7303902df281deb4c5`; merge commit / main HEAD at activation: `3abd0455a7755208049da310f85aab930e9f4200`.
 - Exact governance file paths and activation blob identities are recorded in the document metadata above. All existing workstream-specific restrictions and authorization gates remain in force.
@@ -30,7 +32,7 @@ Every task must pin its exact source commit and source document/blob SHA. Worker
 
 ## 1.1 Existing workstream-local instruction file
 
-PR #20 contains `docs/slice-a/browser-harness/v3/WORKER_SINGLE_SOURCE_OF_TRUTH.md` on its separate, unmerged submission branch. It was created before this project-wide governance proposal and is scoped to the v3 artifact package. This creates a potential competing entry-point instruction if interpreted globally. PR #20 is intentionally left unchanged. The repository-root `WORKER_SINGLE_SOURCE_OF_TRUTH.md` and `PROJECT_SOURCE_OF_TRUTH.md` are the active global authority on `main`; the nested v3 file is subordinate and may only identify v3 package artifacts. It cannot override project-wide precedence, roles, authorization gates or branch/PR rules.
+PR #20 contains `docs/slice-a/browser-harness/v3/WORKER_SINGLE_SOURCE_OF_TRUTH.md` on its separate, unmerged submission branch. It was created before this project-wide governance proposal and is scoped to the v3 artifact package. This creates a potential competing entry-point instruction if interpreted globally. PR #20 is intentionally left unchanged. `docs/internal/WORKER_SINGLE_SOURCE_OF_TRUTH.md` and `docs/internal/PROJECT_SOURCE_OF_TRUTH.md` are the active global authority on `main`; the nested v3 file is subordinate and may only identify v3 package artifacts. It cannot override project-wide precedence, roles, authorization gates or branch/PR rules.
 
 ## 2. Repository audit — historical verified snapshot
 
@@ -202,7 +204,7 @@ Recommended for `main`:
 - Require conversation resolution.
 - Require linear history or a controlled merge strategy; prohibit force pushes and branch deletion.
 - Restrict bypass/admin bypass to named PM-controlled administrators; do not allow routine worker bypass.
-- Require CODEOWNERS review for `PROJECT_SOURCE_OF_TRUTH.md`, `WORKER_SINGLE_SOURCE_OF_TRUTH.md`, `docs/decisions/**`, `docs/**`, `supabase/**`, and application source.
+- Require CODEOWNERS review for `docs/internal/PROJECT_SOURCE_OF_TRUTH.md`, `docs/internal/WORKER_SINGLE_SOURCE_OF_TRUTH.md`, `docs/decisions/**`, `docs/**`, `supabase/**`, and application source.
 - Keep ruleset changes themselves under PM authorization and audit.
 
 These are recommendations only, not active controls.

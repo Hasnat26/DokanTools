@@ -124,3 +124,5 @@ Run one command at a time when diagnosing failures. See [`START_HERE_BN.md`](./S
 ## License
 
 [MIT](LICENSE).
+
+Project governance and worker instructions are in [docs/internal/](docs/internal/).

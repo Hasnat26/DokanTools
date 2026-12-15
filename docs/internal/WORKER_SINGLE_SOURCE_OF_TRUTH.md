@@ -1,8 +1,10 @@
 # DokanTools — Mandatory Worker Instructions
 
+> **Location:** moved from the repository root to `docs/internal/` when the repository became public. Historical records below that name root paths or blob SHAs describe the state at that time.
+
 **Repository:** `Hasnat26/DokanTools`  
 **First-read file:** `WORKER_SINGLE_SOURCE_OF_TRUTH.md` (this file)  
-**Authority register:** `PROJECT_SOURCE_OF_TRUTH.md`  
+**Authority register:** `docs/internal/PROJECT_SOURCE_OF_TRUTH.md`  
 **Governance status:** ACTIVE ON MAIN — PR #21 MERGED WITH PM APPROVAL
 
 ## 1. Mandatory start-of-work protocol
@@ -24,7 +26,7 @@ Every worker, including CH-1, CH-2, CH-3, CH-4 and any external/AI support worke
 
 Historical chat messages, meeting notes, approval messages, prior governance discussions and conversation summaries may be retained or cited as traceability evidence to explain history, context or why an unresolved status was recorded. They do **not** independently establish, recreate, amend or activate a repository-controlled baseline when the exact approved artifact or decision record is missing. A known historical approval without an exact canonical GitHub source remains `NOT ESTABLISHED AS GITHUB BASELINE` until recovered or dispositioned through a controlled, explicit process. A worker must not transform traceability evidence into a new PO decision or technical approval.
 
-A workstream-local instruction file exists on the unmerged PR #20 branch at `docs/slice-a/browser-harness/v3/WORKER_SINGLE_SOURCE_OF_TRUTH.md`. It is limited to the Slice A Browser Harness v3 artifact package. It is not a second project-wide authority. The root file and `PROJECT_SOURCE_OF_TRUTH.md` are the active project-wide authority on `main`; the nested v3 file is subordinate and may be used only as a v3 artifact index. PR #20 must remain unchanged unless separately authorized.
+A workstream-local instruction file exists on the unmerged PR #20 branch at `docs/slice-a/browser-harness/v3/WORKER_SINGLE_SOURCE_OF_TRUTH.md`. It is limited to the Slice A Browser Harness v3 artifact package. It is not a second project-wide authority. This file and `docs/internal/PROJECT_SOURCE_OF_TRUTH.md` are the active project-wide authority on `main`; the nested v3 file is subordinate and may be used only as a v3 artifact index. PR #20 must remain unchanged unless separately authorized.
 
 `PROJECT_SOURCE_OF_TRUTH.md` is the project-level authority index. It identifies exact workstream sources and their governance status. A linked source document at its stated commit is authoritative only within the scope and status explicitly recorded.
 
