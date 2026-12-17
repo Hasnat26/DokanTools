@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>DokanTools Batch 01 QA</title>
+<style>
+body {
+    font-family: Arial, sans-serif;
+    max-width: 800px;
+    margin: 50px auto;
+    padding: 24px;
+    background: #f1f5f9;
+}
+main {
+    background: white;
+    padding: 24px;
+    border-radius: 12px;
+}
+button {
+    padding: 12px 24px;
+    cursor: pointer;
+}
+pre {
+    white-space: pre-wrap;
+    background: #f8fafc;
+    padding: 20px;
+}
+</style>
+</head>
+<body>
+<main>
+<h1>DokanTools - Batch 01 QA</h1>
+<p>Isolated synthetic IndexedDB test.</p>
+<p>No production data or cloud connection.</p>
+<button id="run">Run Readiness Test</button>
+<pre id="result">Waiting...</pre>
+</main>
+
+<script type="module">
+import {
+    localFirstStore,
+    getOrCreateLocalWorkspace,
+    saveLocalWorkspace
+} from "./local-first-store.mjs";
+
+const output = document.getElementById("result");
+const button = document.getElementById("run");
+
+button.onclick = async () => {
+    button.disabled = true;
+    output.textContent = "";
+
+    const log = message => {
+        output.textContent += message + "\n";
+    };
+
+    try {
+        if (location.hostname !== "127.0.0.1") {
+            throw new Error("Unexpected test origin");
+        }
+
+        log("Origin: " + location.origin);
+
+        if (typeof indexedDB !== "object") {
+            throw new Error("IndexedDB unavailable");
+        }
+
+        log("PASS: IndexedDB API available");
+
+        const workspace =
+            await getOrCreateLocalWorkspace();
+
+        if (!workspace || !workspace.id) {
+            throw new Error("Workspace creation failed");
+        }
+
+        log("PASS: DokanTools workspace initialized");
+
+        const synthetic = {
+            ...workspace,
+            name: "Synthetic QA Shop",
+            address: "QA Test Address",
+            phone: ""
+        };
+
+        await saveLocalWorkspace(synthetic);
+
+        const recovered =
+            await getOrCreateLocalWorkspace();
+
+        if (recovered.name !== synthetic.name ||
+            recovered.id !== synthetic.id ||
+            recovered.address !== synthetic.address) {
+            throw new Error("Workspace readback mismatch");
+        }
+
+        log("PASS: Synthetic workspace write/read");
+
+        const backup =
+            await localFirstStore.exportBackup(recovered);
+
+        if (backup.schemaVersion !== 1 ||
+            backup.workspace.id !== recovered.id ||
+            backup.workspace.name !== synthetic.name) {
+            throw new Error("Backup export mismatch");
+        }
+
+        for (const key of [
+            "products", "customers", "invoices"
+        ]) {
+            if (!Array.isArray(backup.data[key]) ||
+                backup.data[key].length !== 0) {
+                throw new Error(
+                    "Unexpected existing data: " + key
+                );
+            }
+        }
+
+        log("PASS: Empty workspace backup export");
+        log("PASS: Synthetic data isolation");
+        log("");
+        log("READINESS RESULT: PASS");
+        log("Full restore regression: PENDING");
+
+    } catch (error) {
+        log("FAIL: " + error.message);
+        log("READINESS RESULT: FAIL");
+    }
+};
+</script>
+</body>
+</html>

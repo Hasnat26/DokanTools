@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>DokanTools - Full Restore QA</title>
+<style>
+body{font:16px Arial;max-width:900px;margin:40px auto;padding:20px}
+button{padding:14px 24px;cursor:pointer}
+pre{background:#f1f5f9;padding:20px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>DokanTools - Full Restore QA</h1>
+<p>Synthetic data only. No cloud connection.</p>
+<button id="run">Run Full Regression</button>
+<pre id="result">Waiting...</pre>
+
+<script type="module">
+import {
+    localFirstStore,
+    getOrCreateLocalWorkspace
+} from "./local-first-store.mjs";
+
+const output = document.getElementById("result");
+const button = document.getElementById("run");
+
+button.onclick = async () => {
+    button.disabled = true;
+    output.textContent = "";
+
+    let passed = 0;
+    let failed = 0;
+
+    const log = s => output.textContent += s + "\n";
+
+    const assert = (condition, message) => {
+        if (!condition) throw new Error(message);
+    };
+
+    const clone = value =>
+        JSON.parse(JSON.stringify(value));
+
+    const canonical = value => {
+        if (Array.isArray(value)) {
+            return value.map(canonical);
+        }
+
+        if (value !== null &&
+            typeof value === "object") {
+            return Object.fromEntries(
+                Object.keys(value)
+                    .sort()
+                    .map(key => [
+                        key, canonical(value[key])
+                    ])
+            );
+        }
+
+        return value;
+    };
+
+    const same = (actual, expected) => {
+        const a = JSON.stringify(canonical(actual));
+        const b = JSON.stringify(canonical(expected));
+
+        if (a !== b) {
+            log("EXPECTED:");
+            log(JSON.stringify(expected, null, 2));
+            log("ACTUAL:");
+            log(JSON.stringify(actual, null, 2));
+        }
+
+        return a === b;
+    };
+
+    const test = async (name, fn) => {
+        try {
+            await fn();
+            passed++;
+            log("PASS: " + name);
+        } catch (error) {
+            failed++;
+            log("FAIL: " + name + " | " + error.message);
+        }
+    };
+
+    const expectReject = async fn => {
+        let rejected = false;
+        try {
+            await fn();
+        } catch (error) {
+            rejected = true;
+            log("  Rejection: " + error.message);
+        }
+        assert(rejected, "Restore unexpectedly succeeded");
+    };
+
+    try {
+        assert(location.hostname === "127.0.0.1",
+            "Unexpected origin");
+
+        log("Origin: " + location.origin);
+        log("Checkpoint: c5b9e299 | Diagnostic V2");
+        log("");
+
+        const stamp = crypto.randomUUID();
+
+        const oldTime = "2025-01-01T00:00:00.000Z";
+        const newTime = "2026-01-01T00:00:00.000Z";
+
+        const workspace = id => ({
+            id,
+            name: "Synthetic Shop " + id,
+            address: "QA",
+            phone: "",
+            created_at: oldTime,
+            updated_at: oldTime
+        });
+
+        const A = workspace("qa-a-" + stamp);
+        const B = workspace("qa-b-" + stamp);
+
+        const makeBackup = (ws, prefix) => ({
+            schemaVersion: 1,
+            exportedAt: oldTime,
+            workspace: clone(ws),
+            data: {
+                products: [{
+                    id: prefix + "-product",
+                    workspace_id: ws.id,
+                    name: "QA Rice",
+                    unit: "kg",
+                    unitPrice: "25.50",
+                    created_at: oldTime,
+                    updated_at: oldTime
+                }],
+                customers: [{
+                    id: prefix + "-customer",
+                    workspace_id: ws.id,
+                    name: "QA Customer",
+                    phone: "",
+                    created_at: oldTime,
+                    updated_at: oldTime
+                }],
+                invoices: [{
+                    id: prefix + "-invoice",
+                    workspace_id: ws.id,
+                    status: "draft",
+                    revision: 1,
+                    created_at: oldTime,
+                    updated_at: oldTime,
+                    shop: {
+                        name: ws.name,
+                        address: "QA",
+                        phone: ""
+                    },
+                    customer: {
+                        name: "QA Customer",
+                        phone: ""
+                    },
+                    lines: [{
+                        name: "QA Rice",
+                        quantity: "2",
+                        unit: "kg",
+                        unitPrice: "25.50"
+                    }],
+                    total_minor: 5100,
+                    pdf_artifact: null
+                }]
+            }
+        });
+
+        const snapshot = async ws =>
+            (await localFirstStore.exportBackup(ws)).data;
+
+        const initial = await getOrCreateLocalWorkspace();
+        const initialData = await snapshot(initial);
+
+        assert(
+            Object.values(initialData)
+                .every(records => records.length === 0),
+            "Test origin is not empty"
+        );
+
+        const backupA = makeBackup(A, stamp + "-a");
+        const backupB = makeBackup(B, stamp + "-b");
+
+        await localFirstStore.restoreBackup(
+            backupA, A, "merge"
+        );
+
+        await localFirstStore.restoreBackup(
+            backupB, B, "merge"
+        );
+
+        const seededA = await snapshot(A);
+        const seededB = await snapshot(B);
+
+        await test("RT-02 Valid restore and readback", async () => {
+            assert(same(seededA, backupA.data),
+                "Workspace A readback mismatch");
+
+            assert(same(seededB, backupB.data),
+                "Workspace B readback mismatch");
+        });
+
+        await test("RT-03 Merge timestamp protection", async () => {
+            const newer = clone(backupA);
+            newer.data.products[0].name = "QA Updated Rice";
+            newer.data.products[0].updated_at = newTime;
+
+            await localFirstStore.restoreBackup(
+                newer, A, "merge"
+            );
+
+            await localFirstStore.restoreBackup(
+                backupA, A, "merge"
+            );
+
+            const result = await snapshot(A);
+
+            assert(
+                result.products[0].name === "QA Updated Rice",
+                "Older backup overwrote newer product"
+            );
+
+            assert(same(await snapshot(B), seededB),
+                "Workspace B changed");
+        });
+
+        await test("RT-04 Replace isolation", async () => {
+            const replacement =
+                makeBackup(A, stamp + "-replacement");
+
+            await localFirstStore.restoreBackup(
+                replacement, A, "replace"
+            );
+
+            assert(
+                same(await snapshot(A), replacement.data),
+                "Replace result mismatch"
+            );
+
+            assert(same(await snapshot(B), seededB),
+                "Replace affected workspace B");
+        });
+
+        const stores = [
+            ["RT-05", "products"],
+            ["RT-06", "customers"],
+            ["RT-07", "invoices"]
+        ];
+
+        for (const [id, store] of stores) {
+            for (const mode of ["merge", "replace"]) {
+                await test(
+                    id + " " + store + " collision / " + mode,
+                    async () => {
+                        const beforeA = await snapshot(A);
+                        const beforeB = await snapshot(B);
+
+                        const collision = makeBackup(
+                            A, crypto.randomUUID()
+                        );
+
+                        collision.data[store][0].id =
+                            backupB.data[store][0].id;
+
+                        await expectReject(() =>
+                            localFirstStore.restoreBackup(
+                                collision, A, mode
+                            )
+                        );
+
+                        assert(
+                            same(await snapshot(A), beforeA),
+                            "Target workspace changed"
+                        );
+
+                        assert(
+                            same(await snapshot(B), beforeB),
+                            "Foreign workspace changed"
+                        );
+                    }
+                );
+            }
+        }
+
+        await test("RT-08 Invalid backup rejection", async () => {
+            const beforeA = await snapshot(A);
+            const beforeB = await snapshot(B);
+
+            const invalid = clone(backupA);
+            invalid.data.products[0].unitPrice = "0";
+
+            await expectReject(() =>
+                localFirstStore.restoreBackup(
+                    invalid, A, "replace"
+                )
+            );
+
+            assert(same(await snapshot(A), beforeA),
+                "Invalid restore changed workspace A");
+
+            assert(same(await snapshot(B), beforeB),
+                "Invalid restore changed workspace B");
+        });
+
+        await test("RT-09 Late collision preserves records", async () => {
+            const beforeA = await snapshot(A);
+            const beforeB = await snapshot(B);
+
+            const invalid = makeBackup(
+                A, crypto.randomUUID()
+            );
+
+            invalid.data.invoices[0].id =
+                backupB.data.invoices[0].id;
+
+            await expectReject(() =>
+                localFirstStore.restoreBackup(
+                    invalid, A, "replace"
+                )
+            );
+
+            assert(same(await snapshot(A), beforeA),
+                "Rejected replace removed target records");
+
+            assert(same(await snapshot(B), beforeB),
+                "Rejected replace changed foreign records");
+        });
+
+    } catch (error) {
+        failed++;
+        log("SETUP FAILURE: " + error.message);
+    }
+
+    log("");
+    log("=== REGRESSION SUMMARY ===");
+    log("Passed: " + passed);
+    log("Failed: " + failed);
+    log("Total: " + (passed + failed));
+
+    log("RESULT: " +
+        (failed === 0 && passed === 11 ? "PASS" : "FAIL"));
+
+    log("Independent QA: PENDING");
+    log("Forced mid-write rollback: PENDING");
+};
+</script>
+</body>
+</html>

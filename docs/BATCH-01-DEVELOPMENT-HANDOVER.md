@@ -147,3 +147,39 @@ No invoice issuance activation.
 No production deployment.
 No secrets or real customer data in repository.
 No paid infrastructure without explicit approval.
+
+## Runtime regression checkpoint - 2026-12-17
+
+Application checkpoint tested:
+c5b9e2997cc715f4d90b8e58d047b89db6825995
+
+Latest engineering evidence:
+
+- Targeted unit tests: 17/17 PASS.
+- IndexedDB readiness: 5/5 PASS.
+- Runtime regression V1: 9/11.
+- Corrected runtime regression V2: 11/11 PASS.
+- No application source changes during runtime QA.
+
+Reusable QA and evidence:
+qa/local-first-backup/README.md
+
+Next task:
+Verify forced mid-write transaction rollback and
+strengthen expected rejection-code assertions.
+
+Independent QA, historical backup compatibility,
+full CI and hosted acceptance remain pending.
+
+## Portable development workflow
+
+PM/PO requested preservation after each authorized
+development batch, without waiting for laptop changes.
+
+Preserve source, tests, sanitized evidence, decisions
+and handover updates on the authorized GitHub branch.
+
+Verify remote commit identity after each push.
+
+Do not rely exclusively on local files or chat memory.
+Do not treat preservation as release authorization.
