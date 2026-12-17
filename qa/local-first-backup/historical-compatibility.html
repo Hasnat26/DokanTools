@@ -11,7 +11,10 @@
 <button id="run">Run R4 Compatibility QA</button>
 <pre id="result">Waiting...</pre>
 <script type="module">
-import { localFirstStore } from "./local-first-store.mjs";
+import {
+  getOrCreateLocalWorkspace,
+  localFirstStore,
+} from "./local-first-store.mjs";
 import {
   makeHistoricalBillingAdjustedBackup,
   makeHistoricalV1AdditiveBackup,
@@ -79,6 +82,9 @@ button.onclick = async () => {
   try {
     assert(location.hostname === "127.0.0.1", "Unexpected origin");
     log("Origin: " + location.origin);
+    const initializedWorkspace = await getOrCreateLocalWorkspace();
+    assert(initializedWorkspace?.id, "Application workspace initialization failed");
+    log("Initialized application workspace: " + initializedWorkspace.id);
     await persistedState();
     const stamp = crypto.randomUUID();
     for (const mode of ["merge", "replace"]) {
