@@ -1,10 +1,11 @@
 import { shouldApplyBackupRecord, validateLocalBackup, validateLocalUnitPrice } from "./local-first-invoice.mjs";
-import { calculateMovingWeightedAverage, calculateReceiptCostAllocation, createLocalFirstSchema, parseInventoryQuantity } from "./local-inventory-domain.mjs";
+import { calculateMovingWeightedAverage, calculateReceiptCostAllocation, createLocalFirstSchema, parseInventoryQuantity, calculateLocalProfit } from "./local-inventory-domain.mjs";
 
 const DB_NAME = "dokantools-local-first";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const RECORD_STORES = ["invoices", "products", "customers"];
 const INVENTORY_STORES = ["purchaseReceipts", "stockMovements"];
+const SALE_STORES = ["completedSales", "operatingExpenses"];
 
 export function assertLocalWorkspaceOwnership(record, workspaceId) {
   if (!workspaceId) throw new Error("WORKSPACE_ID_REQUIRED");
@@ -158,11 +159,13 @@ async function putRecord(storeName, record, workspaceId, invalidatePdf = false, 
 async function deleteRecord(storeName, id, workspaceId) {
   if (!id || !workspaceId) throw new Error("LOCAL_RECORD_ID_REQUIRED");
   const db = await openDb();
-  const tx = db.transaction(storeName === "products" ? [storeName, "stockMovements"] : storeName, "readwrite");
+  const stores = storeName === "products" ? [storeName, "stockMovements"] : storeName === "invoices" ? [storeName, "completedSales"] : [storeName];
+  const tx = db.transaction(stores, "readwrite");
   const store = tx.objectStore(storeName);
   let mismatch = false;
   let found = false;
   let historyConflict = false;
+  let saleConflict = false;
   const request = store.get(id);
   request.onsuccess = () => {
     const current = request.result;
@@ -185,6 +188,15 @@ async function deleteRecord(storeName, id, workspaceId) {
       historyRequest.onerror = () => tx.abort();
       return;
     }
+    if (storeName === "invoices") {
+      const saleRequest = tx.objectStore("completedSales").index("workspace_source_draft").get([workspaceId, id]);
+      saleRequest.onsuccess = () => {
+        if (saleRequest.result) { saleConflict = true; return; }
+        store.delete(id);
+      };
+      saleRequest.onerror = () => tx.abort();
+      return;
+    }
     store.delete(id);
   };
   request.onerror = () => tx.abort();
@@ -192,6 +204,7 @@ async function deleteRecord(storeName, id, workspaceId) {
     await transactionDone(tx);
     if (mismatch) throw new Error("WORKSPACE_MISMATCH");
     if (historyConflict) throw new Error("PRODUCT_HAS_STOCK_HISTORY");
+    if (saleConflict) throw new Error("DRAFT_HAS_COMPLETED_SALE");
     return found;
   } finally {
     db.close();
@@ -220,8 +233,9 @@ export const localFirstStore = {
     const quantityMilli = parseInventoryQuantity(quantity);
     if (!id || !workspaceId || !productId || quantityMilli === null || quantityMilli <= 0 || !Number.isSafeInteger(unitCostMinor) || unitCostMinor <= 0) throw new Error("INVALID_OPENING_STOCK");
     const db = await openDb();
+    let tx;
     try {
-      const tx = db.transaction(["products", "stockMovements"], "readwrite");
+      tx = db.transaction(["products", "stockMovements"], "readwrite");
       const done = transactionDone(tx).then(() => null, error => error);
       const product = await requestValue(tx.objectStore("products").get(productId));
       assertLocalWorkspaceOwnership(product, workspaceId);
@@ -235,7 +249,7 @@ export const localFirstStore = {
       const transactionError = await done;
       if (transactionError) throw transactionError;
       return true;
-    } catch (error) { throw error; }
+    } catch (error) { try { tx?.abort(); } catch {} throw error; }
     finally { db.close(); }
   },
   /**
@@ -253,8 +267,9 @@ export const localFirstStore = {
     if (!id || !workspaceId) throw new Error("INVALID_RECEIPT");
     const allocation = calculateReceiptCostAllocation(lines, directCosts);
     const db = await openDb();
+    let tx;
     try {
-      const tx = db.transaction(["products", "purchaseReceipts", "stockMovements"], "readwrite");
+      tx = db.transaction(["products", "purchaseReceipts", "stockMovements"], "readwrite");
       const done = transactionDone(tx).then(() => null, error => error);
       const productStore = tx.objectStore("products");
       const receiptStore = tx.objectStore("purchaseReceipts");
@@ -292,9 +307,135 @@ export const localFirstStore = {
       const transactionError = await done;
       if (transactionError) throw transactionError;
       return receipt;
-    } catch (error) { throw error; }
+    } catch (error) { try { tx?.abort(); } catch {} throw error; }
     finally { db.close(); }
   },
+  async createProductWithOpeningStock({ product, workspaceId, quantity = "", unitCostMinor = 0 }) {
+    if (!product?.id || !workspaceId || !product.name?.trim() || !product.unit?.trim() || !validateLocalUnitPrice(product.unitPrice).valid) throw new Error("INVALID_PRODUCT");
+    const hasOpening = String(quantity).trim() !== "";
+    const quantityMilli = hasOpening ? parseInventoryQuantity(quantity) : 0;
+    if (hasOpening && (quantityMilli === null || quantityMilli <= 0 || !Number.isSafeInteger(unitCostMinor) || unitCostMinor <= 0)) throw new Error("INVALID_OPENING_STOCK");
+    const db = await openDb();
+    let tx;
+    try {
+      tx = db.transaction(["products", "stockMovements"], "readwrite");
+      const done = transactionDone(tx).then(() => null, error => error);
+      const now = new Date().toISOString();
+      tx.objectStore("products").add({ ...product, workspace_id: workspaceId, created_at: now, updated_at: now });
+      if (hasOpening) {
+        const valueDeltaMinor = Math.round(quantityMilli * unitCostMinor / 1000);
+        if (!Number.isSafeInteger(valueDeltaMinor) || valueDeltaMinor <= 0) throw new Error("INVALID_OPENING_STOCK");
+        tx.objectStore("stockMovements").add({ id: globalThis.crypto.randomUUID(), workspace_id: workspaceId, product_id: product.id, quantityDeltaMilli: quantityMilli, valueDeltaMinor, unit: product.unit, event_type: "opening_stock", event_id: product.id, effective_at: now, recorded_at: now, unit_cost_minor: unitCostMinor });
+      }
+      const failed = await done;
+      if (failed) throw failed;
+      return true;
+    } catch (error) { try { tx?.abort(); } catch {} throw error; }
+    finally { db.close(); }
+  },
+  async recordCompletedSale({ id = globalThis.crypto?.randomUUID?.(), workspaceId, lines, sourceDraftId = "", completedAt = new Date().toISOString() }) {
+    if (!id || !workspaceId || typeof sourceDraftId !== "string" || !sourceDraftId.trim() || !Array.isArray(lines) || !lines.length) throw new Error("INVALID_COMPLETED_SALE");
+    const normalized = lines.map(line => {
+      const quantityMilli = parseInventoryQuantity(line.quantity);
+      const price = validateLocalUnitPrice(line.unitPrice);
+      const catalogPrice = line.catalogUnitPrice ? validateLocalUnitPrice(line.catalogUnitPrice) : null;
+      if (!line.productId || !String(line.name || "").trim() || !String(line.unit || "").trim() || quantityMilli === null || quantityMilli <= 0 || !price.valid || (catalogPrice && !catalogPrice.valid) ||
+          (catalogPrice && catalogPrice.minor !== price.minor && !String(line.overrideReason || "").trim())) throw new Error("INVALID_COMPLETED_SALE_LINE");
+      return { ...line, name: String(line.name).trim(), unit: String(line.unit).trim(), quantityMilli, unitPriceMinor: price.minor };
+    });
+    const requestFingerprint = JSON.stringify({ sourceDraftId, lines: normalized.map(({ productId, name, unit, quantityMilli, unitPriceMinor, catalogUnitPrice, overrideReason }) => ({ productId, name, unit, quantityMilli, unitPriceMinor, catalogUnitPrice, overrideReason })) });
+    const db = await openDb();
+    let tx;
+    try {
+      tx = db.transaction(["products", "stockMovements", "completedSales", "invoices"], "readwrite");
+      const done = transactionDone(tx).then(() => null, error => error);
+      const sales = tx.objectStore("completedSales");
+      const old = await requestValue(sales.get(id));
+      if (old) {
+        assertLocalWorkspaceOwnership(old, workspaceId);
+        if (old.request_fingerprint !== requestFingerprint) throw new Error("SALE_IDEMPOTENCY_CONFLICT");
+        const failed = await done;
+        if (failed) throw failed;
+        return old;
+      }
+      if (sourceDraftId) {
+        const sourceDraft = await requestValue(tx.objectStore("invoices").get(sourceDraftId));
+        assertLocalWorkspaceOwnership(sourceDraft, workspaceId);
+        if (sourceDraft.status !== "draft" || !Array.isArray(sourceDraft.lines) || sourceDraft.lines.length !== normalized.length ||
+            sourceDraft.lines.some((line, index) => line.productId !== normalized[index].productId || line.name !== normalized[index].name || line.unit !== normalized[index].unit || line.quantity !== String(normalized[index].quantity) || validateLocalUnitPrice(line.unitPrice).minor !== normalized[index].unitPriceMinor || (line.catalogUnitPrice || "") !== (normalized[index].catalogUnitPrice || "") || (line.overrideReason || "") !== (normalized[index].overrideReason || ""))) throw new Error("SALE_DRAFT_MISMATCH");
+        const priorDraftSale = await requestValue(sales.index("workspace_source_draft").get([workspaceId, sourceDraftId]));
+        if (priorDraftSale) {
+          if (priorDraftSale.request_fingerprint !== requestFingerprint) throw new Error("SALE_IDEMPOTENCY_CONFLICT");
+          const failed = await done;
+          if (failed) throw failed;
+          return priorDraftSale;
+        }
+      }
+      const byProduct = new Map();
+      for (const line of normalized) {
+        const product = await requestValue(tx.objectStore("products").get(line.productId));
+        assertLocalWorkspaceOwnership(product, workspaceId);
+        if (product.unit !== line.unit) throw new Error("PRODUCT_UNIT_MISMATCH");
+        const entry = byProduct.get(line.productId) || { product, quantityMilli: 0, lines: [] };
+        entry.quantityMilli += line.quantityMilli;
+        if (!Number.isSafeInteger(entry.quantityMilli)) throw new Error("INVENTORY_AMOUNT_OVERFLOW");
+        entry.lines.push(line);
+        byProduct.set(line.productId, entry);
+      }
+      const movements = tx.objectStore("stockMovements");
+      const saleLines = [];
+      let cogsMinor = 0;
+      for (const [productId, entry] of byProduct) {
+        const history = await requestValue(movements.index("product_id").getAll(productId));
+        if (history.some(movement => movement.workspace_id !== workspaceId)) throw new Error("WORKSPACE_MISMATCH");
+        const balance = calculateMovingWeightedAverage(history);
+        if (entry.quantityMilli > balance.onHandMilli) throw new Error("INSUFFICIENT_STOCK");
+        const productCostNumerator = balance.inventoryValueMinor * entry.quantityMilli;
+        const roundedProductCostNumerator = productCostNumerator + Math.floor(balance.onHandMilli / 2);
+        if (!Number.isSafeInteger(productCostNumerator) || !Number.isSafeInteger(roundedProductCostNumerator)) throw new Error("INVENTORY_AMOUNT_OVERFLOW");
+        const productCogs = Math.floor(roundedProductCostNumerator / balance.onHandMilli);
+        if (!Number.isSafeInteger(productCogs) || productCogs < 0) throw new Error("INVENTORY_AMOUNT_OVERFLOW");
+        const lineShares = entry.lines.map((line, index) => {
+          const numerator = productCogs * line.quantityMilli;
+          if (!Number.isSafeInteger(numerator)) throw new Error("INVENTORY_AMOUNT_OVERFLOW");
+          return { index, amount: Math.floor(numerator / entry.quantityMilli), remainder: numerator % entry.quantityMilli };
+        });
+        let residual = productCogs - lineShares.reduce((sum, share) => sum + share.amount, 0);
+        for (const share of [...lineShares].sort((a, b) => b.remainder - a.remainder || a.index - b.index)) {
+          if (residual <= 0) break;
+          share.amount++;
+          residual--;
+        }
+        if (residual !== 0) throw new Error("INVENTORY_ALLOCATION_FAILED");
+        const lineCogs = lineShares.sort((a, b) => a.index - b.index).map(share => share.amount);
+        entry.lines.forEach((line, index) => {
+          const lineValueNumerator = line.quantityMilli * line.unitPriceMinor;
+          if (!Number.isSafeInteger(lineValueNumerator)) throw new Error("INVENTORY_AMOUNT_OVERFLOW");
+          const lineTotalMinor = Math.round(lineValueNumerator / 1000);
+          if (!Number.isSafeInteger(lineTotalMinor) || lineTotalMinor <= 0) throw new Error("INVALID_COMPLETED_SALE_LINE");
+          saleLines.push({ name: line.name, productId, unit: line.unit, quantityMilli: line.quantityMilli, unitPriceMinor: line.unitPriceMinor, lineTotalMinor, cogsMinor: lineCogs[index], catalogUnitPrice: line.catalogUnitPrice || (line.unitPriceMinor / 100).toFixed(2), overrideReason: line.overrideReason || "" });
+          cogsMinor += lineCogs[index];
+        });
+        movements.add({ id: globalThis.crypto.randomUUID(), workspace_id: workspaceId, product_id: productId, quantityDeltaMilli: -entry.quantityMilli, valueDeltaMinor: -productCogs, unit: entry.product.unit, event_type: "completed_sale", event_id: id, effective_at: completedAt, recorded_at: new Date().toISOString(), unit_cost_minor: entry.quantityMilli ? Math.round(productCogs * 1000 / entry.quantityMilli) : 0 });
+      }
+      const totalMinor = saleLines.reduce((sum, line) => sum + line.lineTotalMinor, 0);
+      if (!Number.isSafeInteger(totalMinor) || !Number.isSafeInteger(cogsMinor)) throw new Error("INVENTORY_AMOUNT_OVERFLOW");
+      const sale = { id, workspace_id: workspaceId, source_draft_id: sourceDraftId, completed_at: completedAt, status: "completed", invoice_issued: false, lines: saleLines, total_minor: totalMinor, cogs_minor: cogsMinor, request_fingerprint: requestFingerprint, created_at: new Date().toISOString() };
+      sales.add(sale);
+      const failed = await done;
+      if (failed) throw failed;
+      return sale;
+    } catch (error) { try { tx?.abort(); } catch {} throw error; }
+    finally { db.close(); }
+  },
+  async recordOperatingExpense({ id = globalThis.crypto?.randomUUID?.(), workspaceId, expenseDate, category, description, amountMinor }) {
+    const parsedExpenseDate = Date.parse(`${expenseDate}T00:00:00.000Z`);
+    if (!id || !workspaceId || !/^\d{4}-\d{2}-\d{2}$/.test(String(expenseDate)) || !Number.isFinite(parsedExpenseDate) || new Date(parsedExpenseDate).toISOString().slice(0, 10) !== expenseDate || !String(category || "").trim() || !String(description || "").trim() || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new Error("INVALID_OPERATING_EXPENSE");
+    return putRecord("operatingExpenses", { id, workspace_id: workspaceId, expense_date: expenseDate, category: category.trim(), description: description.trim(), amount_minor: amountMinor }, workspaceId);
+  },
+  listCompletedSales: workspaceId => listRecords("completedSales", workspaceId),
+  listOperatingExpenses: workspaceId => listRecords("operatingExpenses", workspaceId),
+  deleteOperatingExpense: (id, workspaceId) => deleteRecord("operatingExpenses", id, workspaceId),
   async listPurchaseReceipts(workspaceId) { return listRecords("purchaseReceipts", workspaceId); },
   async listStockMovements(workspaceId) { return listRecords("stockMovements", workspaceId); },
   listCustomers: workspaceId => listRecords("customers", workspaceId),
@@ -303,15 +444,16 @@ export const localFirstStore = {
   deleteCustomer: (id, workspaceId) => deleteRecord("customers", id, workspaceId),
   async exportBackup(workspace) {
     if (!workspace?.id) throw new Error("WORKSPACE_ID_REQUIRED");
-    const [invoices, products, customers, purchaseReceipts, stockMovements] = await Promise.all([
+    const [invoices, products, customers, purchaseReceipts, stockMovements, completedSales, operatingExpenses] = await Promise.all([
       listRecords("invoices", workspace.id), listRecords("products", workspace.id), listRecords("customers", workspace.id),
       listRecords("purchaseReceipts", workspace.id), listRecords("stockMovements", workspace.id),
+      listRecords("completedSales", workspace.id), listRecords("operatingExpenses", workspace.id),
     ]);
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       exportedAt: new Date().toISOString(),
       workspace: { ...workspace },
-      data: { invoices, products, customers, purchaseReceipts, stockMovements },
+      data: { invoices, products, customers, purchaseReceipts, stockMovements, completedSales, operatingExpenses },
     };
   },
   async restoreBackup(backup, activeWorkspace, mode = "merge") {
@@ -328,7 +470,7 @@ export const localFirstStore = {
 
     try {
       const tx = db.transaction(
-        [...RECORD_STORES, ...INVENTORY_STORES, "workspace"],
+        [...RECORD_STORES, ...INVENTORY_STORES, ...SALE_STORES, "workspace"],
         "readwrite"
       );
 
@@ -360,7 +502,7 @@ export const localFirstStore = {
         for (const movement of workspaceMovements) protectedProductIds.add(movement.product_id);
 
         // Validate all incoming IDs before any mutation.
-        const restoreStores = backup.schemaVersion >= 2 ? [...RECORD_STORES, ...INVENTORY_STORES] : RECORD_STORES;
+        const restoreStores = backup.schemaVersion >= 3 ? [...RECORD_STORES, ...INVENTORY_STORES, ...SALE_STORES] : backup.schemaVersion >= 2 ? [...RECORD_STORES, ...INVENTORY_STORES] : RECORD_STORES;
         for (const name of restoreStores) {
           const store = tx.objectStore(name);
 
@@ -423,7 +565,7 @@ export const localFirstStore = {
               JSON.stringify([name, record.id])
             );
 
-            const immutableEvent = INVENTORY_STORES.includes(name);
+            const immutableEvent = INVENTORY_STORES.includes(name) || name === "completedSales";
             if (mode === "replace" || !existing || (!immutableEvent && shouldApplyBackupRecord(existing, record))) {
               if (immutableEvent && existing && JSON.stringify(canonicalRecord(existing)) !== JSON.stringify(canonicalRecord(record))) throw new Error("BACKUP_IMMUTABLE_RECORD_CONFLICT");
               store.put({
@@ -451,6 +593,10 @@ export const localFirstStore = {
     } finally {
       db.close();
     }
+  },
+  async getProfitSummary(workspaceId, range = {}) {
+    const [sales, expenses] = await Promise.all([this.listCompletedSales(workspaceId), this.listOperatingExpenses(workspaceId)]);
+    return calculateLocalProfit(sales, expenses, range);
   },
 };
 

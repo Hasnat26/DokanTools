@@ -68,8 +68,9 @@ export function calculateMovingWeightedAverage(movements) {
     if (!Number.isSafeInteger(movement.quantityDeltaMilli) || !Number.isSafeInteger(movement.valueDeltaMinor)) throw new Error("INVALID_STOCK_MOVEMENT");
     onHandMilli += movement.quantityDeltaMilli;
     inventoryValueMinor += movement.valueDeltaMinor;
-    if (!Number.isSafeInteger(onHandMilli) || !Number.isSafeInteger(inventoryValueMinor) || onHandMilli < 0 || inventoryValueMinor < 0) throw new Error("INVENTORY_BALANCE_INVALID");
+    if (!Number.isSafeInteger(onHandMilli) || !Number.isSafeInteger(inventoryValueMinor)) throw new Error("INVENTORY_BALANCE_INVALID");
   }
+  if (onHandMilli < 0 || inventoryValueMinor < 0 || (onHandMilli === 0 && inventoryValueMinor !== 0)) throw new Error("INVENTORY_BALANCE_INVALID");
   return { onHandMilli, inventoryValueMinor, averageUnitCostMinor: onHandMilli ? roundHalfUp(inventoryValueMinor * QUANTITY_SCALE, onHandMilli) : 0 };
 }
 
@@ -81,6 +82,17 @@ export function suggestSellingPrice({ landedUnitCostMinor, markupBasisPoints = 3
   const suggestion = Math.ceil(rawMinor / roundUpIncrementMinor) * roundUpIncrementMinor;
   if (!Number.isSafeInteger(suggestion)) throw new Error("INVENTORY_AMOUNT_OVERFLOW");
   return suggestion;
+}
+
+export function calculateLocalProfit(sales, expenses, { from = "", to = "" } = {}) {
+  const inRange = date => (!from || date >= from) && (!to || date <= to);
+  const selectedSales = (sales || []).filter(sale => inRange(String(sale.completed_at || "").slice(0, 10)));
+  const selectedExpenses = (expenses || []).filter(expense => inRange(String(expense.expense_date || "").slice(0, 10)));
+  const revenueMinor = selectedSales.reduce((sum, sale) => sum + sale.total_minor, 0);
+  const cogsMinor = selectedSales.reduce((sum, sale) => sum + sale.cogs_minor, 0);
+  const operatingExpensesMinor = selectedExpenses.reduce((sum, expense) => sum + expense.amount_minor, 0);
+  if (![revenueMinor, cogsMinor, operatingExpensesMinor].every(Number.isSafeInteger)) throw new Error("PROFIT_AMOUNT_OVERFLOW");
+  return { revenueMinor, cogsMinor, grossProfitMinor: revenueMinor - cogsMinor, operatingExpensesMinor, netProfitMinor: revenueMinor - cogsMinor - operatingExpensesMinor };
 }
 
 export function createLocalFirstSchema(db, oldVersion) {
@@ -99,6 +111,16 @@ export function createLocalFirstSchema(db, oldVersion) {
       if (!db.objectStoreNames.contains(name)) {
         const store = db.createObjectStore(name, { keyPath: "id" });
         for (const index of indexes) store.createIndex(index, index, { unique: false });
+      }
+    }
+  }
+  if (oldVersion < 3) {
+    for (const name of ["completedSales", "operatingExpenses"]) {
+      if (!db.objectStoreNames.contains(name)) {
+        const store = db.createObjectStore(name, { keyPath: "id" });
+        store.createIndex("workspace_id", "workspace_id", { unique: false });
+        store.createIndex("workspace_date", ["workspace_id", name === "completedSales" ? "completed_at" : "expense_date"], { unique: false });
+        if (name === "completedSales") store.createIndex("workspace_source_draft", ["workspace_id", "source_draft_id"], { unique: true });
       }
     }
   }

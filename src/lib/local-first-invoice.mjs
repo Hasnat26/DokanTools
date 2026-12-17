@@ -1,4 +1,4 @@
-import { calculateReceiptCostAllocation } from "./local-inventory-domain.mjs";
+import { calculateReceiptCostAllocation, parseInventoryQuantity } from "./local-inventory-domain.mjs";
 
 const toMinor = value => {
   const text = String(value ?? "").trim();
@@ -112,7 +112,7 @@ export function validateLocalBackup(backup) {
     value !== null && typeof value === "object" &&
     !Array.isArray(value);
 
-  if (!object(backup) || ![1, 2].includes(backup.schemaVersion) ||
+  if (!object(backup) || ![1, 2, 3].includes(backup.schemaVersion) ||
       !object(backup.workspace) ||
       !nonEmpty(backup.workspace.id) ||
       backup.workspace.id === "active" ||
@@ -120,13 +120,16 @@ export function validateLocalBackup(backup) {
       !Array.isArray(backup.data.invoices) ||
       !Array.isArray(backup.data.products) ||
       !Array.isArray(backup.data.customers) ||
-      (backup.schemaVersion === 2 && (!Array.isArray(backup.data.purchaseReceipts) || !Array.isArray(backup.data.stockMovements)))) {
+      (backup.schemaVersion >= 2 && (!Array.isArray(backup.data.purchaseReceipts) || !Array.isArray(backup.data.stockMovements))) ||
+      (backup.schemaVersion >= 3 && (!Array.isArray(backup.data.completedSales) || !Array.isArray(backup.data.operatingExpenses)))) {
     throw new Error("INVALID_BACKUP_FORMAT");
   }
 
-  const stores = backup.schemaVersion === 2
-    ? ["invoices", "products", "customers", "purchaseReceipts", "stockMovements"]
-    : ["invoices", "products", "customers"];
+  const stores = backup.schemaVersion >= 3
+    ? ["invoices", "products", "customers", "purchaseReceipts", "stockMovements", "completedSales", "operatingExpenses"]
+    : backup.schemaVersion === 2
+      ? ["invoices", "products", "customers", "purchaseReceipts", "stockMovements"]
+      : ["invoices", "products", "customers"];
   for (const storeName of stores) {
     const ids = new Set();
 
@@ -188,9 +191,9 @@ export function validateLocalBackup(backup) {
 
       if (storeName === "stockMovements") {
         if (!nonEmpty(record.product_id) || !nonEmpty(record.event_type) || !nonEmpty(record.event_id) ||
-            !["opening_stock", "purchase_receipt"].includes(record.event_type) ||
-            !Number.isSafeInteger(record.quantityDeltaMilli) || record.quantityDeltaMilli <= 0 ||
-            !Number.isSafeInteger(record.valueDeltaMinor) || record.valueDeltaMinor <= 0 || !nonEmpty(record.unit) ||
+            !["opening_stock", "purchase_receipt", ...(backup.schemaVersion >= 3 ? ["completed_sale"] : [])].includes(record.event_type) ||
+            !Number.isSafeInteger(record.quantityDeltaMilli) || !Number.isSafeInteger(record.valueDeltaMinor) ||
+            (record.event_type === "completed_sale" ? record.quantityDeltaMilli >= 0 || record.valueDeltaMinor > 0 : record.quantityDeltaMilli <= 0 || record.valueDeltaMinor <= 0) || !nonEmpty(record.unit) ||
             !nonEmpty(record.effective_at) || !nonEmpty(record.recorded_at)) throw new Error("INVALID_BACKUP_STOCK_MOVEMENT");
       }
 
@@ -218,7 +221,7 @@ export function validateLocalBackup(backup) {
     }
   }
 
-  if (backup.schemaVersion === 2) {
+  if (backup.schemaVersion >= 2) {
     const products = new Map(backup.data.products.map(product => [product.id, product]));
     const receipts = new Map(backup.data.purchaseReceipts.map(receipt => [receipt.id, receipt]));
     const openedProducts = new Set();
@@ -245,6 +248,46 @@ export function validateLocalBackup(backup) {
         if (!movement || movement.quantityDeltaMilli !== line.quantityMilli || movement.valueDeltaMinor !== line.landedCostMinor || movement.unit !== line.unit) throw new Error("INVALID_BACKUP_PURCHASE_RECEIPT");
       }
       if (backup.data.stockMovements.filter(item => item.event_type === "purchase_receipt" && item.event_id === receipt.id).length !== receipt.lines.length) throw new Error("INVALID_BACKUP_PURCHASE_RECEIPT");
+    }
+  }
+
+  if (backup.schemaVersion >= 3) {
+    const products = new Map(backup.data.products.map(product => [product.id, product]));
+    const invoices = new Map(backup.data.invoices.map(invoice => [invoice.id, invoice]));
+    const sales = new Map(backup.data.completedSales.map(sale => [sale.id, sale]));
+    for (const sale of backup.data.completedSales) {
+      if (sale.status !== "completed" || sale.invoice_issued !== false || !nonEmpty(sale.completed_at) || !nonEmpty(sale.source_draft_id) || !nonEmpty(sale.request_fingerprint) ||
+          !Array.isArray(sale.lines) || !sale.lines.length || !Number.isSafeInteger(sale.total_minor) || sale.total_minor <= 0 ||
+          !Number.isSafeInteger(sale.cogs_minor) || sale.cogs_minor < 0 ||
+          !sale.lines.every(line => object(line) && nonEmpty(line.productId) && products.has(line.productId) && nonEmpty(line.name) && nonEmpty(line.unit) &&
+            Number.isSafeInteger(line.quantityMilli) && line.quantityMilli > 0 && Number.isSafeInteger(line.unitPriceMinor) && line.unitPriceMinor > 0 &&
+            Number.isSafeInteger(line.lineTotalMinor) && line.lineTotalMinor === Math.round(line.quantityMilli * line.unitPriceMinor / 1000) && Number.isSafeInteger(line.cogsMinor) && line.cogsMinor >= 0 &&
+            validateLocalUnitPrice(line.catalogUnitPrice).valid && typeof line.overrideReason === "string") ||
+          sale.lines.reduce((sum, line) => sum + line.lineTotalMinor, 0) !== sale.total_minor ||
+          sale.lines.reduce((sum, line) => sum + line.cogsMinor, 0) !== sale.cogs_minor) throw new Error("INVALID_BACKUP_COMPLETED_SALE");
+      if (sale.source_draft_id) {
+        const draft = invoices.get(sale.source_draft_id);
+        if (!draft || draft.workspace_id !== sale.workspace_id || draft.status !== "draft" || draft.lines.length !== sale.lines.length ||
+            draft.lines.some((line, index) => line.productId !== sale.lines[index].productId || line.name !== sale.lines[index].name || line.unit !== sale.lines[index].unit || parseInventoryQuantity(line.quantity) !== sale.lines[index].quantityMilli || validateLocalUnitPrice(line.unitPrice).minor !== sale.lines[index].unitPriceMinor || (line.catalogUnitPrice || "") !== (sale.lines[index].catalogUnitPrice || "") || (line.overrideReason || "") !== (sale.lines[index].overrideReason || ""))) throw new Error("INVALID_BACKUP_COMPLETED_SALE");
+      }
+    }
+    for (const expense of backup.data.operatingExpenses) {
+      const expenseDate = String(expense.expense_date || "");
+      const parsedExpenseDate = Date.parse(`${expenseDate}T00:00:00.000Z`);
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(expenseDate) && Number.isFinite(parsedExpenseDate) && new Date(parsedExpenseDate).toISOString().slice(0, 10) === expenseDate;
+      if (!validDate || !nonEmpty(expense.category) || !nonEmpty(expense.description) || !Number.isSafeInteger(expense.amount_minor) || expense.amount_minor <= 0) throw new Error("INVALID_BACKUP_OPERATING_EXPENSE");
+    }
+    for (const movement of backup.data.stockMovements.filter(item => item.event_type === "completed_sale")) {
+      const sale = sales.get(movement.event_id);
+      if (!sale || !products.has(movement.product_id) || movement.quantityDeltaMilli >= 0 || movement.valueDeltaMinor > 0 ||
+          !sale.lines.some(line => line.productId === movement.product_id)) throw new Error("INVALID_BACKUP_STOCK_MOVEMENT");
+    }
+    for (const sale of backup.data.completedSales) {
+      for (const productId of new Set(sale.lines.map(line => line.productId))) {
+        const movements = backup.data.stockMovements.filter(item => item.event_type === "completed_sale" && item.event_id === sale.id && item.product_id === productId);
+        const lines = sale.lines.filter(line => line.productId === productId);
+        if (movements.length !== 1 || movements[0].quantityDeltaMilli !== -lines.reduce((sum, line) => sum + line.quantityMilli, 0) || movements[0].valueDeltaMinor !== -lines.reduce((sum, line) => sum + line.cogsMinor, 0)) throw new Error("INVALID_BACKUP_COMPLETED_SALE");
+      }
     }
   }
 

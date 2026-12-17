@@ -18,12 +18,15 @@ const files = {
         "../../src/lib/invoice-issuance-guard.mjs",
     "/inventory-v2-runtime.html":
         "inventory-v2-runtime.html",
+    "/inventory-v3-runtime.html":
+        "inventory-v3-runtime.html",
     "/historical-backup-fixtures.mjs":
         "../../tests/fixtures/historical-backup-fixtures.mjs"
 };
 
 const server = http.createServer((req, res) => {
-    const file = files[req.url];
+    const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+    const file = files[pathname];
 
     if (req.method !== "GET" || !file) {
         res.writeHead(404);

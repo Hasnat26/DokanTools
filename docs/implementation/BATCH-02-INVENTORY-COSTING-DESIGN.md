@@ -130,3 +130,7 @@ No implementation step should enable invoice issuance or silently change stock f
 | Opening balances | Explicit opening-stock event with date, quantity, and cost basis | Import opening inventory from a reconciled source with signed acceptance. |
 
 These are design recommendations only. Product-owner approval and a separate implementation scope are required before changing stored data, migrations, or stock behavior.
+
+## Implementation status update
+
+The recommendations for local inventory foundation and the next local workflow have since been implemented in scoped batches. Batch 02.1 covers the v2 stock ledger, receipt allocation, weighted-average cost, suggestions, and draft snapshots. Batch 02.2 adds the v3 completed-sale and operating-expense stores, atomic sale posting, sale COGS, and local gross/net profit reporting. See [Batch 02.1 implementation notes](BATCH-02.1-LOCAL-INVENTORY-FOUNDATION.md) and [Batch 02.2 implementation notes](BATCH-02.2-LOCAL-SALES-AND-EXPENSES.md) for actual behavior and limitations. Invoice issuance remains OFF; hosted migrations and legacy Supabase pages remain unchanged.

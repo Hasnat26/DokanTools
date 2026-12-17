@@ -20,3 +20,5 @@ Invoice draft lines added from a product retain its product ID and selected cata
 ## Scope boundary
 
 This foundation does not include operating expenses, completed-sale behavior, stock depletion, returns, reversals, multi-currency purchases, or hosted synchronization. Those require separate approved policy and implementation work.
+
+This section records the original Batch 02.1 scope. The subsequent Batch 02.2 local workflow adds completed sales, stock depletion at an explicit confirmation boundary, and operating expenses. See [Batch 02.2 implementation notes](BATCH-02.2-LOCAL-SALES-AND-EXPENSES.md) for the current behavior and known limits.

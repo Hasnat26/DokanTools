@@ -10,7 +10,7 @@ import { requestGoogleDriveAccessToken } from "@/lib/google-drive-oauth.mjs";
 import { sharePdfFile } from "@/lib/pdf-sharing.mjs";
 import { formatLocalInvoiceFailure, localInvoiceValidationMessage } from "@/lib/local-invoice-feedback.mjs";
 import { removeLocalInvoiceLine } from "@/lib/local-invoice-lines.mjs";
-import { formatInventoryQuantity, suggestSellingPrice } from "@/lib/local-inventory-domain.mjs";
+import { calculateLocalProfit, formatInventoryQuantity, suggestSellingPrice } from "@/lib/local-inventory-domain.mjs";
 
 type InvoiceLine = { name: string; quantity: string; unit: string; unitPrice: string; productId?: string; catalogUnitPrice?: string; overrideReason?: string };
 type Line = InvoiceLine & { rowKey: number };
@@ -18,6 +18,8 @@ type Invoice = { id: string; workspace_id: string; status: "draft"; created_at: 
 type Workspace = { id: string; name: string; address?: string; phone?: string; created_at: string; updated_at: string; markupBasisPoints?: number; priceRoundUpMinor?: number };
 type Product = { id: string; workspace_id: string; name: string; unit: string; unitPrice: string; updated_at?: string; onHandMilli?: number; inventoryValueMinor?: number; averageUnitCostMinor?: number; lastPurchaseUnitCostMinor?: number | null; hasStockHistory?: boolean };
 type PurchaseReceipt = { id: string; workspace_id: string; received_at: string; purchaseTotalMinor: number; directCostTotalMinor: number; directCosts: Array<{id:string;category:string;amountMinor:number}>; lines: Array<{id:string;productId:string;productName:string;unit:string;quantityMilli:number;purchaseUnitCostMinor:number;purchaseAmountMinor:number;allocatedDirectCostMinor:number;landedCostMinor:number}> };
+type CompletedSale = { id:string; workspace_id:string; source_draft_id?:string; completed_at:string; status:"completed"; invoice_issued:false; lines:Array<{name:string;productId:string;unit:string;quantityMilli:number;unitPriceMinor:number;lineTotalMinor:number;cogsMinor:number}>; total_minor:number; cogs_minor:number };
+type OperatingExpense = { id:string; workspace_id:string; expense_date:string; category:string; description:string; amount_minor:number };
 
 const emptyLine: InvoiceLine = { name: "", quantity: "1", unit: "pc", unitPrice: "" };
 const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
@@ -27,6 +29,8 @@ export default function LocalInvoicePage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [receipts, setReceipts] = useState<PurchaseReceipt[]>([]);
+  const [sales, setSales] = useState<CompletedSale[]>([]);
+  const [expenses, setExpenses] = useState<OperatingExpense[]>([]);
   const [markupPercent, setMarkupPercent] = useState("30");
   const [roundIncrement, setRoundIncrement] = useState("5");
   const [openingProductId, setOpeningProductId] = useState("");
@@ -39,6 +43,7 @@ export default function LocalInvoicePage() {
   const [receiptOtherCost, setReceiptOtherCost] = useState("");
   const [customers, setCustomers] = useState<Array<{ id: string; workspace_id: string; name: string; phone: string }>>([]);
   const [draftId, setDraftId] = useState("");
+  const [draftHasSale, setDraftHasSale] = useState(false);
   const [shopName, setShopName] = useState("");
   const [shopAddress, setShopAddress] = useState("");
   const [shopPhone, setShopPhone] = useState("");
@@ -49,6 +54,15 @@ export default function LocalInvoicePage() {
   const [productName, setProductName] = useState("");
   const [productUnit, setProductUnit] = useState("pc");
   const [productPrice, setProductPrice] = useState("");
+  const [newOpeningQuantity, setNewOpeningQuantity] = useState("");
+  const [newOpeningCost, setNewOpeningCost] = useState("");
+  const [expenseDate, setExpenseDate] = useState("");
+  const [expenseCategory, setExpenseCategory] = useState("");
+  const [expenseDescription, setExpenseDescription] = useState("");
+  const [expenseAmount, setExpenseAmount] = useState("");
+  const [profitFrom, setProfitFrom] = useState("");
+  const [profitTo, setProfitTo] = useState("");
+  const pendingSaleIdRef = useRef("");
   const [productEditId, setProductEditId] = useState("");
   const [customerEditId, setCustomerEditId] = useState("");
   const [customerFormName, setCustomerFormName] = useState("");
@@ -74,6 +88,7 @@ export default function LocalInvoicePage() {
 
   const calculation = useMemo(() => calculateLocalInvoice(lines), [lines]);
   const totalLabel = calculation.valid ? formatLocalBDT(calculation.totalMinor) : "—";
+  const formatProfitAmount = (minor: number) => minor < 0 ? `-${formatLocalBDT(Math.abs(minor))}` : formatLocalBDT(minor);
   function productSuggestedPrice(product: Product) {
     if (!product.onHandMilli || !product.inventoryValueMinor) return null;
     const markup = Number(markupPercent), increment = Number(roundIncrement);
@@ -88,20 +103,28 @@ export default function LocalInvoicePage() {
   }
 
   const reload = useCallback(async (ws: Workspace) => {
-    const [savedInvoices, savedProducts, savedCustomers, savedReceipts] = await Promise.all([
+    const [savedInvoices, savedProducts, savedCustomers, savedReceipts, savedSales, savedExpenses] = await Promise.all([
       localFirstStore.listInvoices(ws.id),
       localFirstStore.listInventoryProducts(ws.id),
       localFirstStore.listCustomers(ws.id),
       localFirstStore.listPurchaseReceipts(ws.id),
+      localFirstStore.listCompletedSales(ws.id),
+      localFirstStore.listOperatingExpenses(ws.id),
     ]);
     setInvoices(savedInvoices as Invoice[]);
     setProducts(savedProducts as Product[]);
     setCustomers(savedCustomers as typeof customers);
     setReceipts(savedReceipts as PurchaseReceipt[]);
+    setSales(savedSales as CompletedSale[]);
+    setExpenses(savedExpenses as OperatingExpense[]);
   }, []);
+
+  const profit = useMemo(() => calculateLocalProfit(sales, expenses, { from: profitFrom, to: profitTo }), [sales, expenses, profitFrom, profitTo]);
 
   useEffect(() => {
     let alive = true;
+    const localDate = new Date();
+    setExpenseDate(`${localDate.getFullYear()}-${String(localDate.getMonth() + 1).padStart(2, "0")}-${String(localDate.getDate()).padStart(2, "0")}`);
     (async () => {
       try {
         const ws = await getOrCreateLocalWorkspace() as Workspace;
@@ -141,6 +164,7 @@ export default function LocalInvoicePage() {
 
   function startNew() {
     setDraftId("");
+    setDraftHasSale(false);
     setCustomerName("");
     setCustomerPhone("");
     setLines([createLine()]);
@@ -210,6 +234,7 @@ export default function LocalInvoicePage() {
 
   function editDraft(invoice: Invoice) {
     setDraftId(invoice.id);
+    setDraftHasSale(sales.some(sale => sale.source_draft_id === invoice.id));
     setShopName(invoice.shop.name || "");
     setShopAddress(invoice.shop.address || "");
     setShopPhone(invoice.shop.phone || "");
@@ -254,9 +279,19 @@ export default function LocalInvoicePage() {
       const productRecord = { id: productEditId || crypto.randomUUID(), workspace_id: workspace.id,
         name: productName.trim(), unit: productUnit.trim() || "pc", unitPrice: productPrice.trim() };
       if (productEditId) await localFirstStore.updateProduct(productRecord, workspace.id);
-      else await localFirstStore.saveProduct(productRecord, workspace.id);
+      else {
+        let openingCostMinor = 0;
+        if (newOpeningCost.trim()) {
+          const parsedCost = validateLocalUnitPrice(newOpeningCost);
+          if (!parsedCost.valid) throw new Error("Opening stock unit cost must be positive and use up to 2 decimal places.");
+          openingCostMinor = parsedCost.minor as number;
+        }
+        if (newOpeningQuantity.trim() && !newOpeningCost.trim()) throw new Error("Enter a purchase or landed unit cost for the opening quantity.");
+        if (!newOpeningQuantity.trim() && newOpeningCost.trim()) throw new Error("Enter an opening quantity when providing an opening unit cost.");
+        await localFirstStore.createProductWithOpeningStock({ product: productRecord, workspaceId: workspace.id, quantity: newOpeningQuantity, unitCostMinor: openingCostMinor });
+      }
       savedLocally = true;
-      setProductEditId(""); setProductName(""); setProductUnit("pc"); setProductPrice("");
+      setProductEditId(""); setProductName(""); setProductUnit("pc"); setProductPrice(""); setNewOpeningQuantity(""); setNewOpeningCost("");
       await reload(workspace); setError(""); setStatus(isUpdate ? "Product updated locally." : "Product created locally.");
     } catch (cause) { setStatus(""); setError(savedLocally
       ? "Product saved locally, but the catalogue could not refresh. Refresh this page to verify it."
@@ -303,6 +338,63 @@ export default function LocalInvoicePage() {
       const receipt = await localFirstStore.recordPurchaseReceipt({ workspaceId: workspace.id, lines: normalizedLines, directCosts });
       setReceiptLines([{ productId: "", quantity: "", unitCost: "" }]); setReceiptFreight(""); setReceiptHandling(""); setReceiptOtherCategory(""); setReceiptOtherCost(""); await reload(workspace); setError(""); setStatus(`Purchase receipt recorded. Purchase value ${formatLocalBDT(receipt.purchaseTotalMinor)}, direct costs ${formatLocalBDT(receipt.directCostTotalMinor)}; stock updated locally.`);
     } catch (cause) { setStatus(""); setError(formatLocalInvoiceFailure("purchaseReceipt", cause)); }
+    finally { finishBusy(); }
+  }
+
+  async function recordCompletedSale() {
+    if (busyRef.current) return;
+    if (!workspace) { setStatus(""); setError("The local workspace is not ready. Refresh this page and try again."); return; }
+    if (!calculation.valid) { setStatus(""); setError("Add a valid invoice line before recording a completed sale."); return; }
+    if (draftHasSale) { setStatus(""); setError("A completed sale is already linked to this draft. Start a new draft for another sale."); return; }
+    if (lines.some(line => !line.productId)) { setStatus(""); setError("Every completed-sale line must be selected from the tracked product catalogue."); return; }
+    if (!confirmProductPriceOverrides()) return;
+    if (!window.confirm("Record this sale now? Stock and cost of goods sold will be updated locally. This does not issue an invoice.")) return;
+    if (!pendingSaleIdRef.current) pendingSaleIdRef.current = crypto.randomUUID();
+    beginBusy(); setError(""); setStatus("Recording completed sale and updating stock…");
+    let draftSaved = false;
+    let saleRecorded = false;
+    try {
+      const sourceDraftId = draftId || crypto.randomUUID();
+      const existingDraft = await localFirstStore.getInvoice(sourceDraftId) as Invoice | null;
+      const now = new Date().toISOString();
+      const draft = { id: sourceDraftId, workspace_id: workspace.id, status: "draft" as const,
+        created_at: existingDraft?.created_at || now, updated_at: now, revision: existingDraft?.revision || 1,
+        shop: { name: shopName.trim(), address: shopAddress.trim(), phone: shopPhone.trim() },
+        customer: { name: customerName.trim(), phone: customerPhone.trim() },
+        lines: lines.map(({ name, quantity, unit, unitPrice, productId, catalogUnitPrice, overrideReason }) => ({ name, quantity, unit, unitPrice, ...(productId ? { productId, catalogUnitPrice: catalogUnitPrice || unitPrice, ...(overrideReason ? { overrideReason: overrideReason.trim() } : {}) } : {}) })),
+        total_minor: calculation.totalMinor, pdf_artifact: null };
+      await localFirstStore.saveInvoice(draft, workspace.id);
+      draftSaved = true;
+      setDraftId(sourceDraftId);
+      const sale = await localFirstStore.recordCompletedSale({ id: pendingSaleIdRef.current, workspaceId: workspace.id, sourceDraftId, lines: lines.map(({ name, quantity, unit, unitPrice, productId, catalogUnitPrice, overrideReason }) => ({ name, quantity, unit, unitPrice, productId, catalogUnitPrice, overrideReason })) }) as CompletedSale;
+      saleRecorded = true;
+      pendingSaleIdRef.current = "";
+      setDraftHasSale(true);
+      await reload(workspace);
+      setError(""); setStatus(`Completed sale recorded locally. Revenue ${formatLocalBDT(sale.total_minor)}; COGS ${formatLocalBDT(sale.cogs_minor)}. Invoice issuance remains OFF.`);
+    } catch (cause) {
+      setStatus("");
+      const detail = formatLocalInvoiceFailure("completedSale", cause);
+      setError(saleRecorded
+        ? "Completed sale was recorded locally, but the workspace view could not refresh. Refresh this page to verify it. Invoice issuance remains OFF."
+        : draftSaved ? `Draft saved locally, but the sale was not recorded. ${detail}` : detail);
+    }
+    finally { finishBusy(); }
+  }
+
+  async function recordExpense() {
+    if (busyRef.current) return;
+    if (!workspace) { setStatus(""); setError("The local workspace is not ready. Refresh this page and try again."); return; }
+    const amount = validateLocalUnitPrice(expenseAmount);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate) || !expenseCategory.trim() || !expenseDescription.trim() || !amount.valid) {
+      setStatus(""); setError("Enter an expense date, category, description, and positive amount with up to 2 decimal places."); return;
+    }
+    beginBusy(); setError(""); setStatus("Saving operating expense locally…");
+    try {
+      await localFirstStore.recordOperatingExpense({ workspaceId: workspace.id, expenseDate, category: expenseCategory, description: expenseDescription, amountMinor: amount.minor });
+      setExpenseCategory(""); setExpenseDescription(""); setExpenseAmount(""); await reload(workspace);
+      setError(""); setStatus("Operating expense recorded locally. It is separate from inventory purchase costs.");
+    } catch (cause) { setStatus(""); setError(formatLocalInvoiceFailure("operatingExpense", cause)); }
     finally { finishBusy(); }
   }
 
@@ -625,10 +717,12 @@ export default function LocalInvoicePage() {
             <input className="field sm:col-span-2" aria-label="Product name" placeholder="Product name" value={productName} onChange={e=>setProductName(e.target.value)} disabled={busy} />
             <input className="field" aria-label="Product unit" placeholder="Unit" value={productUnit} onChange={e=>setProductUnit(e.target.value)} disabled={busy} />
             <input className="field" aria-label="Product price" type="number" min="0.01" step="0.01" placeholder="Chosen catalog price (BDT)" value={productPrice} onChange={e=>setProductPrice(e.target.value)} disabled={busy} />
+            {!productEditId&&<><input className="field" aria-label="Opening quantity" placeholder="Opening quantity (optional)" value={newOpeningQuantity} onChange={e=>setNewOpeningQuantity(e.target.value)} disabled={busy}/><input className="field" aria-label="Opening purchase or landed unit cost" type="number" min="0.01" step="0.01" placeholder="Opening purchase/landed cost (BDT)" value={newOpeningCost} onChange={e=>setNewOpeningCost(e.target.value)} disabled={busy}/></>}
           </div>
-          <p className="muted text-xs">The catalog price is the shopkeeper&apos;s explicit choice. Cost suggestions never change it automatically.</p>
+          <p className="muted text-xs">The saved selling price is the shopkeeper&apos;s explicit choice. Cost suggestions never change it automatically. For an existing product, record new purchase cost through a receipt; stock history cannot be edited.</p>
+          {productEditId&&products.find(product=>product.id===productEditId)&&(()=>{const product=products.find(item=>item.id===productEditId)!;return <p className="rounded bg-slate-50 p-2 text-sm">Current stock: {formatInventoryQuantity(product.onHandMilli||0)} {product.unit}. Moving-average landed cost: BDT {formatLocalBDT(product.averageUnitCostMinor||0)} per {product.unit}. Latest purchase unit cost: {product.lastPurchaseUnitCostMinor==null?"Not recorded":`BDT ${formatLocalBDT(product.lastPurchaseUnitCostMinor)}`}. Saved selling price: BDT {product.unitPrice}. Cost is ledger-derived; use a purchase receipt to record a new cost.</p>;})()}
           <div className="mt-2 flex flex-wrap gap-2"><button className="btn-secondary" type="button" onClick={()=>void saveProduct()} disabled={busy}>{busy&&status.startsWith("Creating product") ? "Creating…" : busy&&status.startsWith("Updating product") ? "Updating…" : productEditId ? "Update Product" : "Create Product"}</button>{productEditId&&<button className="btn-secondary" type="button" onClick={()=>{setProductEditId("");setProductName("");setProductUnit("pc");setProductPrice("");setError("");setStatus("Product edit cancelled.");}} disabled={busy}>Cancel edit</button>}</div>
-          {products.length>0&&<div className="mt-2 space-y-2">{products.map(p=>{const suggested=productSuggestedPrice(p);return <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2"><div><strong>{p.name}</strong><p className="text-xs">Unit: {p.unit} · Catalog price: BDT {p.unitPrice}</p><p className="text-xs">On hand: {formatInventoryQuantity(p.onHandMilli||0)} {p.unit} · Stock value at landed cost: BDT {formatLocalBDT(p.inventoryValueMinor||0)} · Moving average landed cost: BDT {formatLocalBDT(p.averageUnitCostMinor||0)} per {p.unit}{p.lastPurchaseUnitCostMinor!==null&&p.lastPurchaseUnitCostMinor!==undefined?` · Latest purchase unit cost: BDT ${formatLocalBDT(p.lastPurchaseUnitCostMinor)}`:""}</p>{suggested!==null&&<p className="text-xs">Suggested price: BDT {formatLocalBDT(suggested)} (markup on landed cost; rounded up) <button className="underline" type="button" onClick={()=>{setProductEditId(p.id);setProductName(p.name);setProductUnit(p.unit);setProductPrice((suggested/100).toFixed(2));setStatus("Suggested price copied into the product form. Save it to choose this catalog price.");setError("");}} disabled={busy}>Choose suggestion</button></p>}</div><div className="flex gap-2"><button className="btn-secondary" type="button" onClick={()=>addProductToInvoice(p)} disabled={busy}>Add to invoice</button><button className="btn-secondary" type="button" onClick={()=>editProduct(p)} disabled={busy}>Edit</button><button className="text-red-600" type="button" onClick={()=>void deleteProduct(p.id)} disabled={busy}>Delete</button></div></div>})}</div>}
+          {products.length>0&&<div className="mt-2 space-y-2">{products.map(p=>{const suggested=productSuggestedPrice(p);return <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2"><div><strong>{p.name}</strong><p className="text-xs">Unit: {p.unit} · Saved selling price: BDT {p.unitPrice}</p><p className="text-xs">On hand: {formatInventoryQuantity(p.onHandMilli||0)} {p.unit} · Stock value at landed cost: BDT {formatLocalBDT(p.inventoryValueMinor||0)} · Moving average landed cost: BDT {formatLocalBDT(p.averageUnitCostMinor||0)} per {p.unit}{p.lastPurchaseUnitCostMinor!==null&&p.lastPurchaseUnitCostMinor!==undefined?` · Latest purchase unit cost: BDT ${formatLocalBDT(p.lastPurchaseUnitCostMinor)}`:""}</p>{suggested!==null&&<p className="text-xs">Suggested price: BDT {formatLocalBDT(suggested)} (markup on landed cost; rounded up) <button className="underline" type="button" onClick={()=>{setProductEditId(p.id);setProductName(p.name);setProductUnit(p.unit);setProductPrice((suggested/100).toFixed(2));setStatus("Suggested price copied into the product form. Save it to choose this catalog price.");setError("");}} disabled={busy}>Choose suggestion</button></p>}</div><div className="flex gap-2"><button className="btn-secondary" type="button" onClick={()=>addProductToInvoice(p)} disabled={busy}>Add to invoice</button><button className="btn-secondary" type="button" onClick={()=>editProduct(p)} disabled={busy}>Edit</button><button className="text-red-600" type="button" onClick={()=>void deleteProduct(p.id)} disabled={busy}>Delete</button></div></div>})}</div>}
           <div className="mt-4 border-t pt-3"><h4 className="font-semibold">Opening stock</h4><p className="muted text-xs">Creates one explicit opening-stock event for a product with no previous stock history.</p><div className="mt-2 grid gap-2 sm:grid-cols-3"><select className="field" aria-label="Opening stock product" value={openingProductId} onChange={e=>setOpeningProductId(e.target.value)} disabled={busy}><option value="">Choose product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input className="field" aria-label="Opening stock quantity" placeholder="Quantity" value={openingQuantity} onChange={e=>setOpeningQuantity(e.target.value)} disabled={busy}/><input className="field" aria-label="Opening stock unit cost" type="number" min="0.01" step="0.01" placeholder="Unit cost (BDT)" value={openingUnitCost} onChange={e=>setOpeningUnitCost(e.target.value)} disabled={busy}/></div><button className="btn-secondary mt-2" type="button" onClick={()=>void recordOpeningStock()} disabled={busy}>Record opening stock</button></div>
           <div className="mt-4 border-t pt-3"><h4 className="font-semibold">Purchase receipt</h4><p className="muted text-xs">Direct inbound costs are allocated by each line&apos;s extended purchase value. This creates stock movements and recalculates moving weighted average cost.</p>{receiptLines.map((line,index)=><div key={index} className="mt-2 grid gap-2 sm:grid-cols-4"><select className="field" aria-label={`Receipt product ${index+1}`} value={line.productId} onChange={e=>setReceiptLines(current=>current.map((row,i)=>i===index?{...row,productId:e.target.value}:row))} disabled={busy}><option value="">Choose product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input className="field" aria-label={`Receipt quantity ${index+1}`} placeholder="Quantity" value={line.quantity} onChange={e=>setReceiptLines(current=>current.map((row,i)=>i===index?{...row,quantity:e.target.value}:row))} disabled={busy}/><input className="field" aria-label={`Purchase unit cost ${index+1}`} type="number" min="0.01" step="0.01" placeholder="Unit cost (BDT)" value={line.unitCost} onChange={e=>setReceiptLines(current=>current.map((row,i)=>i===index?{...row,unitCost:e.target.value}:row))} disabled={busy}/>{receiptLines.length>1&&<button className="text-red-600" type="button" onClick={()=>setReceiptLines(current=>current.filter((_,i)=>i!==index))} disabled={busy}>Remove receipt line</button>}</div>)}<button className="text-sm underline mt-2" type="button" onClick={()=>setReceiptLines(current=>[...current,{productId:"",quantity:"",unitCost:""}])} disabled={busy}>Add receipt line</button><div className="mt-2 grid gap-2 sm:grid-cols-3"><input className="field" type="number" min="0.01" step="0.01" aria-label="Receipt freight" placeholder="Freight (BDT, optional)" value={receiptFreight} onChange={e=>setReceiptFreight(e.target.value)} disabled={busy}/><input className="field" type="number" min="0.01" step="0.01" aria-label="Receipt handling" placeholder="Handling (BDT, optional)" value={receiptHandling} onChange={e=>setReceiptHandling(e.target.value)} disabled={busy}/><input className="field" aria-label="Other direct cost category" placeholder="Other cost category" value={receiptOtherCategory} onChange={e=>setReceiptOtherCategory(e.target.value)} disabled={busy}/><input className="field" type="number" min="0.01" step="0.01" aria-label="Other direct cost amount" placeholder="Other direct cost (BDT)" value={receiptOtherCost} onChange={e=>setReceiptOtherCost(e.target.value)} disabled={busy}/></div><button className="btn-secondary mt-2" type="button" onClick={()=>void recordReceipt()} disabled={busy}>Record purchase receipt</button></div>
           {receipts.length>0&&<div className="mt-4 border-t pt-3"><h4 className="font-semibold">Purchase receipt history</h4><div className="mt-2 space-y-2">{receipts.map(receipt=><details key={receipt.id} className="rounded border p-2"><summary className="cursor-pointer text-sm">{new Date(receipt.received_at).toLocaleString()} · Purchase BDT {formatLocalBDT(receipt.purchaseTotalMinor)} · Direct costs BDT {formatLocalBDT(receipt.directCostTotalMinor)}</summary><div className="mt-2 space-y-2 text-xs"><p>Allocation: proportional to extended purchase value. Direct-cost total reconciles to the receipt pool.</p>{receipt.directCosts.map(cost=><p key={cost.id}>{cost.category}: BDT {formatLocalBDT(cost.amountMinor)}</p>)}{receipt.lines.map(line=><p key={line.id}>{line.productName}: {formatInventoryQuantity(line.quantityMilli)} {line.unit} × BDT {formatLocalBDT(line.purchaseUnitCostMinor)} purchase unit cost = BDT {formatLocalBDT(line.purchaseAmountMinor)} purchase value + BDT {formatLocalBDT(line.allocatedDirectCostMinor)} allocated inbound cost = BDT {formatLocalBDT(line.landedCostMinor)} landed cost</p>)}</div></details>)}</div></div>}
@@ -653,6 +747,7 @@ export default function LocalInvoicePage() {
           <button className="btn-secondary" type="button" onClick={downloadPdf} disabled={!pdfFile||busy}>Download PDF</button>
           <button className="btn-secondary" type="button" onClick={()=>void sharePdf()} disabled={!pdfFile||busy}>{busy&&status.startsWith("Opening the device share") ? "Opening…" : "Share PDF"}</button>
         </div>
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm"><p className="font-semibold">Completed sale is a separate stock action.</p><p>Saving or editing this draft never changes stock. Record a sale only after goods are sold; this saves the draft snapshot, updates stock and COGS locally, and does not issue an invoice.</p><button className="btn-primary mt-3" type="button" onClick={()=>void recordCompletedSale()} disabled={busy||!calculation.valid||draftHasSale}>{busy&&status.startsWith("Recording completed sale")?"Recording sale…":draftHasSale?"Sale already recorded for this draft":"Record completed sale"}</button></div>
         {!pdfFile&&<p className="muted text-xs">PDF is not stored as a stale artifact. Generate again after any content change.</p>}
       </section>
 
@@ -664,6 +759,18 @@ export default function LocalInvoicePage() {
         </div>)}{invoices.length===0&&<p className="muted">No local drafts yet.</p>}</div>
       </section>
     </div>
+
+    <section className="card mt-5 space-y-3">
+      <h2 className="text-lg font-bold">Operating expenses and profit</h2>
+      <p className="muted text-sm">Gross profit = completed-sale revenue − weighted-average COGS. Net profit = gross profit − operating expenses for the selected date range. Product purchases and direct inbound costs enter inventory cost and COGS; they are not operating expenses.</p>
+      <div className="grid gap-2 sm:grid-cols-4"><label className="text-sm">Date<input className="field mt-1" type="date" value={expenseDate} onChange={e=>setExpenseDate(e.target.value)} disabled={busy}/></label><label className="text-sm">Category<input className="field mt-1" placeholder="Rent, utilities, etc." value={expenseCategory} onChange={e=>setExpenseCategory(e.target.value)} disabled={busy}/></label><label className="text-sm">Description<input className="field mt-1" value={expenseDescription} onChange={e=>setExpenseDescription(e.target.value)} disabled={busy}/></label><label className="text-sm">Amount (BDT)<input className="field mt-1" type="number" min="0.01" step="0.01" value={expenseAmount} onChange={e=>setExpenseAmount(e.target.value)} disabled={busy}/></label></div>
+      <button className="btn-secondary" type="button" onClick={()=>void recordExpense()} disabled={busy}>{busy&&status.startsWith("Saving operating expense")?"Saving…":"Record operating expense"}</button>
+      <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Profit period from<input className="field mt-1" type="date" value={profitFrom} onChange={e=>setProfitFrom(e.target.value)}/></label><label className="text-sm">Profit period through<input className="field mt-1" type="date" value={profitTo} onChange={e=>setProfitTo(e.target.value)}/></label></div>
+      <div className="grid gap-2 rounded-lg bg-slate-50 p-3 text-sm sm:grid-cols-2"><p>Completed-sale revenue: <strong>BDT {formatLocalBDT(profit.revenueMinor)}</strong></p><p>COGS: <strong>BDT {formatLocalBDT(profit.cogsMinor)}</strong></p><p>Gross profit (revenue − COGS): <strong>BDT {formatProfitAmount(profit.grossProfitMinor)}</strong></p><p>Operating expenses: <strong>BDT {formatLocalBDT(profit.operatingExpensesMinor)}</strong></p><p className="sm:col-span-2">Net profit (gross profit − operating expenses): <strong>BDT {formatProfitAmount(profit.netProfitMinor)}</strong></p></div>
+      {expenses.length>0&&<div className="space-y-1">{expenses.map(expense=><p key={expense.id} className="rounded border p-2 text-sm">{expense.expense_date} · {expense.category} · {expense.description} · BDT {formatLocalBDT(expense.amount_minor)}</p>)}</div>}
+      <h3 className="font-semibold">Completed sales ({sales.length})</h3>
+      {sales.length>0?<div className="space-y-2">{sales.map(sale=><div key={sale.id} className="rounded border p-2 text-sm"><strong>{new Date(sale.completed_at).toLocaleString("en-BD")}</strong><p>Revenue BDT {formatLocalBDT(sale.total_minor)} · COGS BDT {formatLocalBDT(sale.cogs_minor)} · Invoice not issued</p></div>)}</div>:<p className="muted text-sm">No completed sales have been recorded.</p>}
+    </section>
 
     <section className="card mt-5 space-y-3">
       <h2 className="text-lg font-bold">Backup and recovery</h2>
