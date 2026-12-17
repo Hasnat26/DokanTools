@@ -94,27 +94,82 @@ export function shouldApplyBackupRecord(localRecord, incomingRecord) {
 }
 
 export function validateLocalBackup(backup) {
-  if (!backup || typeof backup !== "object" || backup.schemaVersion !== 1 ||
-      !backup.workspace || typeof backup.workspace.id !== "string" ||
-      !backup.data || typeof backup.data !== "object" ||
+  const nonEmpty = value =>
+    typeof value === "string" && value.trim().length > 0;
+
+  const object = value =>
+    value !== null && typeof value === "object" &&
+    !Array.isArray(value);
+
+  if (!object(backup) || backup.schemaVersion !== 1 ||
+      !object(backup.workspace) ||
+      !nonEmpty(backup.workspace.id) ||
+      backup.workspace.id === "active" ||
+      !object(backup.data) ||
       !Array.isArray(backup.data.invoices) ||
       !Array.isArray(backup.data.products) ||
       !Array.isArray(backup.data.customers)) {
     throw new Error("INVALID_BACKUP_FORMAT");
   }
+
   for (const storeName of ["invoices", "products", "customers"]) {
+    const ids = new Set();
+
     for (const record of backup.data[storeName]) {
-      if (!record || typeof record.id !== "string" || record.workspace_id !== backup.workspace.id) {
+      if (!object(record) || !nonEmpty(record.id) ||
+          record.workspace_id !== backup.workspace.id ||
+          ids.has(record.id)) {
         throw new Error("INVALID_BACKUP_RECORD");
+      }
+
+      ids.add(record.id);
+
+      if (storeName === "products") {
+        if (!nonEmpty(record.name) ||
+            !nonEmpty(record.unit) ||
+            !validateLocalUnitPrice(record.unitPrice).valid) {
+          throw new Error("INVALID_BACKUP_PRODUCT");
+        }
+      }
+
+      if (storeName === "customers") {
+        if (!nonEmpty(record.name) ||
+            typeof record.phone !== "string") {
+          throw new Error("INVALID_BACKUP_CUSTOMER");
+        }
+      }
+
+      if (storeName === "invoices") {
+        if (record.status !== "draft" ||
+            !object(record.shop) ||
+            !object(record.customer) ||
+            typeof record.shop.name !== "string" ||
+            typeof record.shop.address !== "string" ||
+            typeof record.shop.phone !== "string" ||
+            typeof record.customer.name !== "string" ||
+            typeof record.customer.phone !== "string" ||
+            !Array.isArray(record.lines) ||
+            !record.lines.every(line =>
+              object(line) &&
+              nonEmpty(line.name) &&
+              typeof line.quantity === "string" &&
+              typeof line.unit === "string" &&
+              typeof line.unitPrice === "string") ||
+            !Number.isSafeInteger(record.total_minor)) {
+          throw new Error("INVALID_BACKUP_INVOICE");
+        }
+
+        const calculation = calculateLocalInvoice(record.lines);
+
+        if (!calculation.valid ||
+            calculation.totalMinor !== record.total_minor ||
+            record.pdf_artifact != null) {
+          throw new Error("INVALID_BACKUP_INVOICE");
+        }
       }
     }
   }
-  for (const invoice of backup.data.invoices) {
-    if (!invoice || typeof invoice.id !== "string" || invoice.workspace_id !== backup.workspace.id ||
-        !Array.isArray(invoice.lines) || !Number.isSafeInteger(invoice.total_minor)) {
-      throw new Error("INVALID_BACKUP_INVOICE");
-    }
-  }
+
   return true;
 }
 

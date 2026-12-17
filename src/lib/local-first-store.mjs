@@ -214,69 +214,130 @@ export const localFirstStore = {
   },
   async restoreBackup(backup, activeWorkspace, mode = "merge") {
     validateLocalBackup(backup);
-    if (!activeWorkspace?.id || !["merge", "replace"].includes(mode)) throw new Error("RESTORE_OPTIONS_INVALID");
+
+    if (typeof activeWorkspace?.id !== "string" ||
+        !activeWorkspace.id.trim() ||
+        activeWorkspace.id === "active" ||
+        !["merge", "replace"].includes(mode)) {
+      throw new Error("RESTORE_OPTIONS_INVALID");
+    }
+
     const db = await openDb();
-    const tx = db.transaction([...RECORD_STORES, "workspace"], "readwrite");
-    const putImportedWorkspace = () => {
-      const workspaceStore = tx.objectStore("workspace");
-      if (mode === "replace") {
-        workspaceStore.put({ ...backup.workspace, id: activeWorkspace.id });
-      } else {
-        const request = workspaceStore.get(activeWorkspace.id);
-        request.onsuccess = () => {
-          if (shouldApplyBackupRecord(request.result || null, backup.workspace)) {
-            workspaceStore.put({ ...backup.workspace, id: activeWorkspace.id });
+
+    try {
+      const tx = db.transaction(
+        [...RECORD_STORES, "workspace"],
+        "readwrite"
+      );
+
+      const completion = transactionDone(tx).then(
+        () => null,
+        error => error
+      );
+
+      let restoreError = null;
+
+      const abortRestore = error => {
+        restoreError = restoreError || error;
+        try { tx.abort(); } catch {}
+      };
+
+      const requestResult = request =>
+        new Promise((resolve, reject) => {
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(
+            request.error || new Error("BACKUP_RESTORE_REQUEST_FAILED")
+          );
+        });
+
+      try {
+        const existingRecords = new Map();
+
+        // Validate all incoming IDs before any mutation.
+        for (const name of RECORD_STORES) {
+          const store = tx.objectStore(name);
+
+          for (const record of backup.data[name]) {
+            const existing = await requestResult(
+              store.get(record.id)
+            );
+
+            if (existing) {
+              assertLocalWorkspaceOwnership(
+                existing,
+                activeWorkspace.id
+              );
+            }
+
+            existingRecords.set(
+              JSON.stringify([name, record.id]),
+              existing || null
+            );
           }
-        };
-      }
-    };
-    const putImportedRecords = () => {
-      for (const name of RECORD_STORES) {
-        for (const record of backup.data[name]) {
-          tx.objectStore(name).put({
-            ...record,
-            workspace_id: activeWorkspace.id,
-            updated_at: record.updated_at || new Date().toISOString(),
+        }
+
+        const workspaceStore = tx.objectStore("workspace");
+
+        const existingWorkspace = await requestResult(
+          workspaceStore.get(activeWorkspace.id)
+        );
+
+        if (mode === "replace" ||
+            shouldApplyBackupRecord(
+              existingWorkspace || null,
+              backup.workspace
+            )) {
+          workspaceStore.put({
+            ...backup.workspace,
+            id: activeWorkspace.id
           });
         }
-      }
-    };
-    if (mode === "merge") {
-      putImportedWorkspace();
-      for (const name of RECORD_STORES) {
-        const store = tx.objectStore(name);
-        for (const record of backup.data[name]) {
-          const request = store.get(record.id);
-          request.onsuccess = () => {
-            if (shouldApplyBackupRecord(request.result || null, record)) {
-              store.put({ ...record, workspace_id: activeWorkspace.id, updated_at: record.updated_at || new Date().toISOString() });
-            }
-          };
-          request.onerror = () => tx.abort();
-        }
-      }
-    } else {
-      let remaining = RECORD_STORES.length;
-      for (const name of RECORD_STORES) {
-        const request = tx.objectStore(name).index("workspace_id").openCursor(activeWorkspace.id);
-        request.onsuccess = () => {
-          const cursor = request.result;
-          if (cursor) {
-            cursor.delete();
-            cursor.continue();
-          } else {
-            remaining -= 1;
-            if (remaining === 0) {
-              putImportedWorkspace();
-              putImportedRecords();
+
+        for (const name of RECORD_STORES) {
+          const store = tx.objectStore(name);
+
+          if (mode === "replace") {
+            const keys = await requestResult(
+              store.index("workspace_id")
+                .getAllKeys(activeWorkspace.id)
+            );
+
+            for (const key of keys) {
+              store.delete(key);
             }
           }
-        };
-        request.onerror = () => tx.abort();
+
+          for (const record of backup.data[name]) {
+            const existing = existingRecords.get(
+              JSON.stringify([name, record.id])
+            );
+
+            if (mode === "replace" ||
+                shouldApplyBackupRecord(existing, record)) {
+              store.put({
+                ...record,
+                workspace_id: activeWorkspace.id,
+                updated_at: record.updated_at ||
+                  new Date().toISOString()
+              });
+            }
+          }
+        }
+
+        const transactionError = await completion;
+
+        if (transactionError) throw transactionError;
+
+        return true;
+
+      } catch (error) {
+        abortRestore(error);
+        await completion;
+        throw restoreError;
       }
+
+    } finally {
+      db.close();
     }
-    await transactionDone(tx);
-    db.close();
-    return true;
   },
 };

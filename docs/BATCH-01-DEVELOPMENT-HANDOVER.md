@@ -1,0 +1,149 @@
+# DokanTools - Batch 01 Development Handover
+
+Date: 2026-12-17
+Status: Development checkpoint only
+Release acceptance: NOT APPROVED
+
+## Repository and authority
+
+Repository: Hasnat26/DokanTools
+
+Original feature branch:
+feature/browser-first-local-first-pwa-2026-11-24
+
+Development checkpoint branch:
+fix/dt-batch-01-backup-integrity
+
+PM/PO-approved preservation base:
+0bcf14df0081e0722b173540413e07038f1182ec
+
+PM/PO authorized checkpoint commit, dedicated branch
+push, sanitized handover documentation and remote
+verification on 2026-12-17.
+
+This authorization does not approve release,
+merge, production deployment or database changes.
+
+## Governance references
+
+Read WORKER_SINGLE_SOURCE_OF_TRUTH.md first.
+Then read PROJECT_SOURCE_OF_TRUTH.md.
+
+Both must be read from the approved base.
+
+Worker governance blob:
+5714e127aad7a81d3e26da2ac2d77fe875927fdc
+
+Project governance blob:
+0a2534fd67ebf5d1c3094faf147cdfa4b2cb73a5
+
+## Implemented changes
+
+### DT-LF-001 - Backup workspace protection
+
+Previously referred to as DT-001.
+
+- Added incoming record ownership checks.
+- Added cross-workspace collision protection.
+- Applied protection to merge and replace modes.
+- Added transaction abort and connection cleanup.
+- Actual IndexedDB runtime verification remains pending.
+
+### DT-LF-002 - Backup data validation
+
+Previously referred to as DT-002.
+
+- Added Product and Customer validation.
+- Added Invoice draft status and total validation.
+- Added duplicate record ID rejection.
+- Added reserved workspace ID rejection.
+- Added eight targeted regression tests.
+- Historical backup compatibility remains pending.
+
+## Verified local test evidence
+
+Original baseline: 9 passed, 0 failed.
+
+Batch 01 targeted unit tests:
+17 passed, 0 failed, 0 skipped.
+
+Reported duration: 122.39 ms.
+
+Unit test exit code: 0.
+Store syntax check exit code: 0.
+Git diff check exit code: 0.
+
+Command:
+node --test tests/local-first-invoice.test.mjs
+
+These results are historical local evidence from
+the modified working tree before checkpoint creation.
+
+They do not establish full CI or release acceptance.
+
+## Outstanding engineering work
+
+1. Real IndexedDB merge and replace regression tests.
+2. Cross-workspace collision rejection verification.
+3. Atomic rollback and unchanged-record verification.
+4. Historical backup compatibility review.
+5. DT-LF-003: Backup timestamp validation.
+6. DT-LF-004: Shop profile timestamp consistency.
+7. Consistent backup snapshot review.
+8. Invoice empty placeholder line defect review.
+9. Independent QA review.
+10. Exact-head full CI acceptance.
+11. Controlled Cloudflare preview acceptance.
+
+Items 5 through 8 require appropriate scope approval
+before further implementation.
+
+## Architecture and product boundaries
+
+- Browser-first and local-first invoice workflow.
+- IndexedDB for local workspace data.
+- Manual JSON and optional Google Drive backup.
+- Google Drive is not real-time synchronization.
+- A6 draft PDF only.
+- Invoice issuance remains OFF.
+- Legacy dashboard modules still depend on Supabase.
+- No production data migration is authorized.
+
+## Historical CI evidence
+
+Run 258:
+https://github.com/Hasnat26/DokanTools/actions/runs/45353746199
+
+Historical accepted SHA:
+2f180659df106c84f9c15c6dc0bbd8ec6cdace49
+
+Historical result: 5/5 jobs passed.
+
+Approved preservation base CI run:
+https://github.com/Hasnat26/DokanTools/actions/runs/45546086324
+
+Reported conclusion: cancelled.
+
+Historical CI results do not establish acceptance
+of this development checkpoint.
+
+## Resume development
+
+1. Fetch the checkpoint branch from GitHub.
+2. Verify branch, commit identity and clean working tree.
+3. Read both governance documents in required order.
+4. Read this handover and existing migration roadmap.
+5. Obtain authorization for the next engineering scope.
+6. Complete outstanding runtime regression and QA gates.
+
+Do not merge or deploy this checkpoint as a release.
+
+## Restrictions
+
+No direct main commits.
+No force push.
+No production database changes.
+No invoice issuance activation.
+No production deployment.
+No secrets or real customer data in repository.
+No paid infrastructure without explicit approval.

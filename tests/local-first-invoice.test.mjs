@@ -55,7 +55,7 @@ test("backup validation rejects malformed or cross-workspace invoice records", (
   const valid = {
     schemaVersion: 1,
     workspace: { id: "workspace-1" },
-    data: { invoices: [{ id: "i1", workspace_id: "workspace-1", lines: [], total_minor: 0 }], products: [], customers: [] },
+    data: { invoices: [createLocalInvoiceDraft({ workspaceId: "workspace-1", id: "i1", shop: { name: "QA Shop" }, customer: {}, lines: [{ name: "Rice", quantity: "1", unit: "kg", unitPrice: "10" }] })], products: [], customers: [] },
   };
   assert.equal(validateLocalBackup(valid), true);
   assert.throws(() => validateLocalBackup({
@@ -78,7 +78,7 @@ test("backup validation rejects cross-workspace product and customer records", (
   const base = {
     schemaVersion: 1,
     workspace: { id: "workspace-1" },
-    data: { invoices: [], products: [{ id: "p1", workspace_id: "workspace-1" }], customers: [] },
+    data: { invoices: [], products: [{ id: "p1", workspace_id: "workspace-1", name: "Rice", unit: "kg", unitPrice: "10" }], customers: [] },
   };
   assert.equal(validateLocalBackup(base), true);
   assert.throws(() => validateLocalBackup({
@@ -104,4 +104,109 @@ test("workspace ownership assertion rejects cross-workspace mutation targets", (
   assert.equal(assertLocalWorkspaceOwnership(target, "workspace-b"), true);
   assert.throws(() => assertLocalWorkspaceOwnership(target, "workspace-a"), /WORKSPACE_MISMATCH/);
   assert.throws(() => assertLocalWorkspaceOwnership(null, "workspace-a"), /LOCAL_RECORD_NOT_FOUND/);
+});
+
+function makeValidIntegrityBackup() {
+  const workspaceId = "workspace-qa";
+
+  return {
+    schemaVersion: 1,
+    workspace: { id: workspaceId, name: "QA Shop" },
+    data: {
+      products: [{
+        id: "p1", workspace_id: workspaceId,
+        name: "Rice", unit: "kg", unitPrice: "25.50"
+      }],
+      customers: [{
+        id: "c1", workspace_id: workspaceId,
+        name: "QA Customer", phone: ""
+      }],
+      invoices: [createLocalInvoiceDraft({
+        workspaceId,
+        id: "i1",
+        shop: { name: "QA Shop" },
+        customer: { name: "QA Customer" },
+        lines: [{
+          name: "Rice", quantity: "2",
+          unit: "kg", unitPrice: "25.50"
+        }]
+      })]
+    }
+  };
+}
+
+test("DT-002 accepts a valid local backup", () => {
+  assert.equal(validateLocalBackup(makeValidIntegrityBackup()), true);
+});
+
+test("DT-002 rejects invalid backup product prices", () => {
+  for (const price of ["0", "-1", "1.001", "abc", ""]) {
+    const backup = makeValidIntegrityBackup();
+    backup.data.products[0].unitPrice = price;
+
+    assert.throws(
+      () => validateLocalBackup(backup),
+      /INVALID_BACKUP_PRODUCT/
+    );
+  }
+});
+
+test("DT-002 rejects incomplete customer records", () => {
+  const backup = makeValidIntegrityBackup();
+  backup.data.customers[0].name = "";
+
+  assert.throws(
+    () => validateLocalBackup(backup),
+    /INVALID_BACKUP_CUSTOMER/
+  );
+});
+
+test("DT-002 rejects incorrect invoice totals", () => {
+  const backup = makeValidIntegrityBackup();
+  backup.data.invoices[0].total_minor = 1;
+
+  assert.throws(
+    () => validateLocalBackup(backup),
+    /INVALID_BACKUP_INVOICE/
+  );
+});
+
+test("DT-002 rejects issued invoices", () => {
+  const backup = makeValidIntegrityBackup();
+  backup.data.invoices[0].status = "issued";
+
+  assert.throws(
+    () => validateLocalBackup(backup),
+    /INVALID_BACKUP_INVOICE/
+  );
+});
+
+test("DT-002 rejects duplicate record IDs", () => {
+  const backup = makeValidIntegrityBackup();
+  backup.data.products.push({ ...backup.data.products[0] });
+
+  assert.throws(
+    () => validateLocalBackup(backup),
+    /INVALID_BACKUP_RECORD/
+  );
+});
+
+test("DT-002 rejects cross-workspace records", () => {
+  const backup = makeValidIntegrityBackup();
+  backup.data.customers[0].workspace_id = "other";
+
+  assert.throws(
+    () => validateLocalBackup(backup),
+    /INVALID_BACKUP_RECORD/
+  );
+});
+
+test("DT-002 rejects reserved workspace ID", () => {
+  const backup = makeValidIntegrityBackup();
+  backup.workspace.id = "active";
+
+  assert.throws(
+    () => validateLocalBackup(backup),
+    /INVALID_BACKUP_FORMAT/
+  );
 });
