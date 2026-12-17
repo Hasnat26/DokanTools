@@ -53,13 +53,13 @@ Open the printed loopback origin at `/historical-compatibility.html` and click *
 - `npm.cmd test`: **136 passed, 2 failed, 2 skipped**. The unrelated A6 geometry test cannot start `pdfinfo` (`spawnSync pdfinfo ENOENT`); `pdf-sharing-and-generation.test.mjs` cannot resolve `jspdf` (`ERR_MODULE_NOT_FOUND`).
 - `npm.cmd run lint`: **blocked**, local `eslint` executable is missing.
 - `npm.cmd run typecheck`: **blocked**, local `tsc` executable is missing.
-- Browser IndexedDB R4 page: **not executed**. No Playwright/Puppeteer package or Chrome/Chromium executable is available in this environment. Consequently, the restore/readback/whole-database preservation assertions are implemented but are not reported as runtime passes.
+- Manual browser run (user-provided): Page **Historical Backup Compatibility R4**, origin `http://127.0.0.1:60389`; synthetic workspace initialized. R4 valid Batch 01 v1 baseline / merge: **PASS**. R4 historical additive v1 fields restore and export / merge: **PASS**. R4 billing-adjusted total exact rejection and full state preservation / merge: **PASS**. The same three cases in replace mode: **PASS**. Summary: **Passed 6, Failed 0, Total 6, RESULT PASS**. Production data/cloud connections: **none**. This records the user's observed local browser run; Codex did not run it.
 
 The initial PowerShell `npm` invocations were blocked by execution policy; retrying through `npm.cmd` reached the project scripts and produced the results above.
 
 ## Limitations
 
 - The current backup envelope has no explicit migration/version contract for the historical additive properties; these checks characterize the current restore API's behavior only.
-- Node tests validate the fixture and exact validator code. Actual IndexedDB mutation/preservation evidence requires a browser run of the page and remains outstanding.
+- The browser result above is user-provided local evidence and has not been independently reproduced by Codex; independent QA remains outstanding.
 - This does not validate the historical logo sanitizer, PDF rendering, invoice counter high-water behavior, production data, cloud backup, browser downgrade behavior, or device acceptance.
 - No application source change is included in R4.
