@@ -38,6 +38,10 @@ To rerun the browser harness, start `node qa/local-first-backup/server.cjs`, the
 
 Known limits: one browser workspace/profile is the data isolation boundary; there is no cloud sync or cross-device concurrency. Only tracked catalogue products can be sold through the completed-sale action, and negative stock is rejected. The UI supports recording expenses but not correcting/deleting them. Completed sales, receipts, and stock movements have no reversal, return, damaged-stock, or correction workflow yet. Payment, taxes, discounts, fees, multi-currency accounting, and issued invoices are outside this batch. A saved draft may be edited after its sale, but the completed-sale snapshot remains immutable and the draft cannot post another sale.
 
+## Subsequent currency implementation
+
+The multi-currency limitation above describes the original Batch 02.2 checkpoint. Currency support was added later to the local-first workflow; see [Local Workspace Currency](LOCAL-WORKSPACE-CURRENCY.md) for the current behavior, v4 backup compatibility, BDT defaults for legacy records, and the currency-change lock. Supabase-backed routes and migration files remain unchanged.
+
 ## Verification results
 
 - `node --test tests/local-inventory.test.mjs`: PASS, 11 tests, 0 failures.

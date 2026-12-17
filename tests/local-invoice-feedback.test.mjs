@@ -38,6 +38,6 @@ test("incomplete invoice lines show a clear English validation message", () => {
   );
   assert.equal(
     localInvoiceValidationMessage("INVALID_LINE"),
-    "Enter a valid quantity and a positive unit price with up to 2 decimal places.",
+    "Enter a valid quantity and a positive unit price using the selected currency's decimal precision.",
   );
 });

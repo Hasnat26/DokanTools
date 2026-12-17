@@ -33,6 +33,22 @@ test("local invoice rejects invalid and zero values", () => {
   assert.equal(calculateLocalInvoice([{ name: "X", quantity: "1.0011", unitPrice: "10" }]).reason, "INVALID_QUANTITY");
 });
 
+test("currency formatting and invoice arithmetic use ISO currency precision", async () => {
+  const { LOCAL_CURRENCIES, formatLocalCurrency, parseCurrencyMinor, currencyFractionDigits } = await import("../src/lib/local-currency.mjs");
+  assert.deepEqual(LOCAL_CURRENCIES, ["BDT", "INR", "PKR", "USD", "EUR", "GBP", "AED", "SAR", "CAD", "AUD", "JPY", "KWD"]);
+  assert.equal(currencyFractionDigits("JPY"), 0);
+  assert.equal(currencyFractionDigits("BDT"), 2);
+  assert.equal(currencyFractionDigits("KWD"), 3);
+  assert.equal(parseCurrencyMinor("123", "JPY"), 123);
+  assert.equal(parseCurrencyMinor("1.23", "JPY"), null);
+  assert.equal(parseCurrencyMinor("1.234", "KWD"), 1234);
+  assert.equal(parseCurrencyMinor("1.234", "BDT"), null);
+  assert.equal(formatLocalCurrency(123, "JPY"), "JPY 123");
+  assert.match(formatLocalCurrency(1234, "KWD"), /KWD.*1\.234/);
+  assert.equal(calculateLocalInvoice([{ name: "Demo", quantity: "1", unitPrice: "1.234" }], "KWD").totalMinor, 1234);
+  assert.equal(calculateLocalInvoice([{ name: "Demo", quantity: "1", unitPrice: "1.23" }], "JPY").valid, false);
+});
+
 test("draft is local, total-only and has no issued state", () => {
   const draft = createLocalInvoiceDraft({
     workspaceId: "workspace-1",
@@ -57,12 +73,26 @@ test("draft invoice lines retain selected catalog price and an explicit override
   }] }), /PRICE_OVERRIDE_REASON_REQUIRED/);
 });
 
+test("draft snapshot preserves selected currency code and minor-unit scale", () => {
+  const draft = createLocalInvoiceDraft({ workspaceId: "workspace-1", id: "kwd-draft", currency: "KWD", shop: {}, customer: {}, lines: [{ name: "Demo item", quantity: "1", unit: "pc", unitPrice: "1.234" }] });
+  assert.equal(draft.currency, "KWD");
+  assert.equal(draft.currency_minor_factor, 1000);
+  assert.equal(draft.total_minor, 1234);
+});
+
 test("fingerprint changes when invoice content changes", () => {
   const invoice = { shop: {}, customer: {}, lines: [{ name: "A", quantity: "1", unitPrice: "2" }], total_minor: 200 };
   const first = invoiceContentFingerprint(invoice);
   invoice.lines[0].quantity = "2";
   invoice.total_minor = 400;
   assert.notEqual(invoiceContentFingerprint(invoice), first);
+});
+
+test("invoice content fingerprint includes workspace currency", () => {
+  const invoice = { currency: "USD", shop: {}, customer: {}, lines: [], total_minor: 500 };
+  const usd = invoiceContentFingerprint(invoice);
+  invoice.currency = "JPY";
+  assert.notEqual(invoiceContentFingerprint(invoice), usd);
 });
 
 test("backup validation rejects malformed or cross-workspace invoice records", () => {
@@ -151,6 +181,22 @@ function makeValidIntegrityBackup() {
 
 test("DT-002 accepts a valid local backup", () => {
   assert.equal(validateLocalBackup(makeValidIntegrityBackup()), true);
+});
+
+test("v1/v2/v3 backups retain BDT semantics and v4 validates currency-tagged snapshots", () => {
+  for (const schemaVersion of [1, 2, 3]) {
+    const legacy = { ...makeValidIntegrityBackup(), schemaVersion };
+    if (schemaVersion >= 2) Object.assign(legacy.data, { purchaseReceipts: [], stockMovements: [] });
+    if (schemaVersion >= 3) Object.assign(legacy.data, { completedSales: [], operatingExpenses: [] });
+    assert.equal(validateLocalBackup(legacy), true, `schema ${schemaVersion} stays compatible`);
+    legacy.data.products[0].currency = "USD";
+    assert.throws(() => validateLocalBackup(legacy), /INVALID_BACKUP_RECORD/, "legacy backup cannot relabel its BDT amounts");
+  }
+  const draft = createLocalInvoiceDraft({ workspaceId: "currency-ws", id: "currency-invoice", currency: "KWD", shop: {}, customer: {}, lines: [{ name: "Synthetic", quantity: "1", unit: "pc", unitPrice: "1.234" }] });
+  const v4 = { schemaVersion: 4, workspace: { id: "currency-ws", currency: "KWD" }, data: { invoices: [{ ...draft, currency: "KWD" }], products: [], customers: [{ id: "customer-1", workspace_id: "currency-ws", name: "Synthetic customer", phone: "", balance_minor: 1250, currency: "KWD" }], purchaseReceipts: [], stockMovements: [], completedSales: [], operatingExpenses: [] } };
+  assert.equal(validateLocalBackup(v4), true);
+  assert.throws(() => validateLocalBackup({ ...v4, workspace: { ...v4.workspace, currency: "BDT" } }), /INVALID_BACKUP_RECORD/);
+  assert.throws(() => validateLocalBackup({ ...v4, data: { ...v4.data, customers: [{ ...v4.data.customers[0], currency: undefined }] } }), /INVALID_BACKUP_RECORD/);
 });
 
 test("DT-B01-QA-R4 accepts verified historical v1 additive fields", () => {

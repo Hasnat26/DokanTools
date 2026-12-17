@@ -255,8 +255,8 @@ async function run() {
   assert(!(await localFirstStore.listOperatingExpenses("another-workspace")).length, "Expenses must be workspace-isolated");
   assert(!(await localFirstStore.listCompletedSales("another-workspace")).length, "Sales must be workspace-isolated");
   const v3Backup = await localFirstStore.exportBackup(workspace);
-  assert(v3Backup.schemaVersion === 3 && v3Backup.data.completedSales.length === 2 && v3Backup.data.operatingExpenses.length === 2, "V3 backup must include sales and operating expenses");
-  assert(validateLocalBackup(v3Backup), "Exported v3 backup must pass validation including sale-to-stock reconciliation");
+  assert(v3Backup.schemaVersion === 4 && v3Backup.data.completedSales.length === 2 && v3Backup.data.operatingExpenses.length === 2, "V4 backup must include currency, sales, and operating expenses");
+  assert(validateLocalBackup(v3Backup), "Exported v4 backup must pass validation including sale-to-stock reconciliation");
   const restoredWorkspace = workspace;
   await localFirstStore.restoreBackup(v3Backup, restoredWorkspace, "merge");
   equal((await localFirstStore.listCompletedSales(restoredWorkspace.id)).length, 2, "V3 restore imports completed sales into the selected workspace");
@@ -264,7 +264,7 @@ async function run() {
   assert((await localFirstStore.listStockMovements(restoredWorkspace.id)).some(movement => movement.event_type === "completed_sale"), "V3 restore omitted sale stock movements");
   await localFirstStore.recordOperatingExpense({ workspaceId: workspace.id, expenseDate: "2026-12-17", category: "", description: "", amountMinor: 0 }).then(() => { throw new Error("Invalid operating expense unexpectedly succeeded"); }, error => assert(error.message === "INVALID_OPERATING_EXPENSE", "Wrong invalid-expense failure: " + error.message));
   equal((await localFirstStore.listOperatingExpenses(workspace.id)).length, 2, "Invalid expense must not be saved");
-  log("PASS: Synthetic operating expenses are workspace-isolated, v3 backup validates and merges in the same workspace, and profit summary separates revenue, COGS, gross profit, expenses, and net profit");
+  log("PASS: Synthetic operating expenses are workspace-isolated, v4 backup validates and merges in the same workspace, and profit summary separates revenue, COGS, gross profit, expenses, and net profit");
 
   assert(INVOICE_ISSUANCE_ENABLED === false, "Invoice issuance feature gate is not OFF");
   let issueBlocked = false;

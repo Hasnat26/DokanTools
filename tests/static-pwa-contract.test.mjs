@@ -27,6 +27,12 @@ test("local invoice route is browser-only and keeps issuance disabled", () => {
   assert.match(guard, /INVOICE_ISSUANCE_ENABLED = false/);
 });
 
+test("browser-local route skips shared-header Supabase authentication requests", () => {
+  const header = readFileSync("src/components/Header.tsx", "utf8");
+  assert.match(header, /pathname === "\/local-invoice" \|\| pathname === "\/local-invoice\/"/);
+  assert.match(header, /if \(isLocalWorkspace\) \{[\s\S]*?return;[\s\S]*?supabase\.auth\.getUser\(\)/);
+});
+
 test("local invoice action feedback is visible, live, and reports async progress", () => {
   const page = readFileSync("src/app/local-invoice/page.tsx", "utf8");
   assert.match(page, /role="status" className="text-sm text-green-800"/);

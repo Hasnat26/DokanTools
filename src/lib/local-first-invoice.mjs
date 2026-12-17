@@ -1,21 +1,14 @@
 import { calculateReceiptCostAllocation, parseInventoryQuantity } from "./local-inventory-domain.mjs";
+import { currencyMinorFactor, formatLocalCurrency, isLocalCurrency, parseCurrencyMinor } from "./local-currency.mjs";
 
-const toMinor = value => {
-  const text = String(value ?? "").trim();
-  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(text)) return null;
-  const [whole, fraction = ""] = text.split(".");
-  const minor = Number(whole) * 100 + Number((fraction + "00").slice(0, 2));
-  return Number.isSafeInteger(minor) ? minor : null;
-};
-
-export function validateLocalUnitPrice(value) {
-  const minor = toMinor(value);
+export function validateLocalUnitPrice(value, currency = "BDT") {
+  const minor = parseCurrencyMinor(value, currency);
   if (minor === null) return { valid: false, reason: "INVALID_PRICE", minor: null };
   if (minor <= 0) return { valid: false, reason: "PRICE_MUST_BE_POSITIVE", minor };
   return { valid: true, reason: null, minor };
 }
 
-export function calculateLocalInvoice(lines) {
+export function calculateLocalInvoice(lines, currency = "BDT") {
   if (!Array.isArray(lines) || lines.length === 0) {
     return { valid: false, reason: "EMPTY_INVOICE", lineTotalsMinor: [], totalMinor: 0 };
   }
@@ -29,7 +22,7 @@ export function calculateLocalInvoice(lines) {
       return { valid: false, reason: "INVALID_QUANTITY", lineTotalsMinor: [], totalMinor: 0 };
     }
     const quantity = Number(quantityText);
-    const price = validateLocalUnitPrice(line?.unitPrice);
+    const price = validateLocalUnitPrice(line?.unitPrice, currency);
     const priceMinor = price.minor;
     if (!Number.isFinite(quantity) || quantity <= 0 || !price.valid) {
       return { valid: false, reason: "INVALID_LINE", lineTotalsMinor: [], totalMinor: 0 };
@@ -49,16 +42,17 @@ export function calculateLocalInvoice(lines) {
 
 export function formatLocalBDT(minor) {
   if (!Number.isSafeInteger(minor) || minor < 0) return "—";
-  return new Intl.NumberFormat("en-BD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
+  return formatLocalCurrency(minor, "BDT").replace(/^BDT\s*/, "");
 }
 
-export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, id = globalThis.crypto?.randomUUID?.() }) {
+export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, currency = "BDT", id = globalThis.crypto?.randomUUID?.() }) {
   if (!workspaceId || !id) throw new Error("WORKSPACE_AND_INVOICE_ID_REQUIRED");
-  const calculation = calculateLocalInvoice(lines);
+  if (!isLocalCurrency(currency)) throw new Error("UNSUPPORTED_CURRENCY");
+  const calculation = calculateLocalInvoice(lines, currency);
   if (!calculation.valid) throw new Error(calculation.reason);
-  if (lines.some(line => line.productId && !validateLocalUnitPrice(line.catalogUnitPrice).valid)) throw new Error("INVALID_CATALOG_PRICE_SNAPSHOT");
+  if (lines.some(line => line.productId && !validateLocalUnitPrice(line.catalogUnitPrice, currency).valid)) throw new Error("INVALID_CATALOG_PRICE_SNAPSHOT");
   if (lines.some(line => line.productId && line.catalogUnitPrice &&
-      validateLocalUnitPrice(line.catalogUnitPrice).minor !== validateLocalUnitPrice(line.unitPrice).minor &&
+      validateLocalUnitPrice(line.catalogUnitPrice, currency).minor !== validateLocalUnitPrice(line.unitPrice, currency).minor &&
       !String(line.overrideReason || "").trim())) {
     throw new Error("PRICE_OVERRIDE_REASON_REQUIRED");
   }
@@ -67,6 +61,8 @@ export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, id
     id,
     workspace_id: workspaceId,
     schema_version: 1,
+    currency,
+    currency_minor_factor: currencyMinorFactor(currency),
     status: "draft",
     created_at: now,
     updated_at: now,
@@ -112,11 +108,12 @@ export function validateLocalBackup(backup) {
     value !== null && typeof value === "object" &&
     !Array.isArray(value);
 
-  if (!object(backup) || ![1, 2, 3].includes(backup.schemaVersion) ||
+  if (!object(backup) || ![1, 2, 3, 4].includes(backup.schemaVersion) ||
       !object(backup.workspace) ||
       !nonEmpty(backup.workspace.id) ||
       backup.workspace.id === "active" ||
       !object(backup.data) ||
+      (backup.schemaVersion >= 4 && !isLocalCurrency(backup.workspace.currency)) ||
       !Array.isArray(backup.data.invoices) ||
       !Array.isArray(backup.data.products) ||
       !Array.isArray(backup.data.customers) ||
@@ -125,6 +122,7 @@ export function validateLocalBackup(backup) {
     throw new Error("INVALID_BACKUP_FORMAT");
   }
 
+  const backupCurrency = backup.schemaVersion >= 4 ? backup.workspace.currency : "BDT";
   const stores = backup.schemaVersion >= 3
     ? ["invoices", "products", "customers", "purchaseReceipts", "stockMovements", "completedSales", "operatingExpenses"]
     : backup.schemaVersion === 2
@@ -136,7 +134,9 @@ export function validateLocalBackup(backup) {
     for (const record of backup.data[storeName]) {
       if (!object(record) || !nonEmpty(record.id) ||
           record.workspace_id !== backup.workspace.id ||
-          ids.has(record.id)) {
+          ids.has(record.id) ||
+          (record.currency !== undefined && record.currency !== backupCurrency) ||
+          (backup.schemaVersion >= 4 && record.currency !== backupCurrency)) {
         throw new Error("INVALID_BACKUP_RECORD");
       }
 
@@ -145,7 +145,7 @@ export function validateLocalBackup(backup) {
       if (storeName === "products") {
         if (!nonEmpty(record.name) ||
             !nonEmpty(record.unit) ||
-            !validateLocalUnitPrice(record.unitPrice).valid) {
+            !validateLocalUnitPrice(record.unitPrice, backupCurrency).valid) {
           throw new Error("INVALID_BACKUP_PRODUCT");
         }
       }
@@ -166,6 +166,7 @@ export function validateLocalBackup(backup) {
             typeof record.shop.phone !== "string" ||
             typeof record.customer.name !== "string" ||
             typeof record.customer.phone !== "string" ||
+            (backup.schemaVersion >= 4 && record.currency !== backupCurrency) ||
             !Array.isArray(record.lines) ||
             !record.lines.every(line =>
               object(line) &&
@@ -173,14 +174,14 @@ export function validateLocalBackup(backup) {
               typeof line.quantity === "string" &&
               typeof line.unit === "string" &&
               typeof line.unitPrice === "string" &&
-              (line.productId === undefined || (nonEmpty(line.productId) && validateLocalUnitPrice(line.catalogUnitPrice).valid)) &&
-              (line.catalogUnitPrice === undefined || validateLocalUnitPrice(line.catalogUnitPrice).valid) &&
-              (!(line.productId && line.catalogUnitPrice && validateLocalUnitPrice(line.catalogUnitPrice).minor !== validateLocalUnitPrice(line.unitPrice).minor) || nonEmpty(line.overrideReason))) ||
+              (line.productId === undefined || (nonEmpty(line.productId) && validateLocalUnitPrice(line.catalogUnitPrice, backupCurrency).valid)) &&
+              (line.catalogUnitPrice === undefined || validateLocalUnitPrice(line.catalogUnitPrice, backupCurrency).valid) &&
+              (!(line.productId && line.catalogUnitPrice && validateLocalUnitPrice(line.catalogUnitPrice, backupCurrency).minor !== validateLocalUnitPrice(line.unitPrice, backupCurrency).minor) || nonEmpty(line.overrideReason))) ||
             !Number.isSafeInteger(record.total_minor)) {
           throw new Error("INVALID_BACKUP_INVOICE");
         }
 
-        const calculation = calculateLocalInvoice(record.lines);
+        const calculation = calculateLocalInvoice(record.lines, backupCurrency);
 
         if (!calculation.valid ||
             calculation.totalMinor !== record.total_minor ||
@@ -198,7 +199,7 @@ export function validateLocalBackup(backup) {
       }
 
       if (storeName === "purchaseReceipts") {
-        if (!Array.isArray(record.lines) || !nonEmpty(record.received_at) || record.currency !== "BDT" || record.allocationMethod !== "extended_purchase_value" || !Array.isArray(record.directCosts) ||
+        if (!Array.isArray(record.lines) || !nonEmpty(record.received_at) || record.currency !== backupCurrency || record.allocationMethod !== "extended_purchase_value" || !Array.isArray(record.directCosts) ||
             !Number.isSafeInteger(record.purchaseTotalMinor) || record.purchaseTotalMinor <= 0 ||
             !Number.isSafeInteger(record.directCostTotalMinor) || record.directCostTotalMinor < 0 ||
             !record.lines.length || !record.lines.every(line => object(line) && nonEmpty(line.id) && nonEmpty(line.productId) &&
@@ -262,13 +263,13 @@ export function validateLocalBackup(backup) {
           !sale.lines.every(line => object(line) && nonEmpty(line.productId) && products.has(line.productId) && nonEmpty(line.name) && nonEmpty(line.unit) &&
             Number.isSafeInteger(line.quantityMilli) && line.quantityMilli > 0 && Number.isSafeInteger(line.unitPriceMinor) && line.unitPriceMinor > 0 &&
             Number.isSafeInteger(line.lineTotalMinor) && line.lineTotalMinor === Math.round(line.quantityMilli * line.unitPriceMinor / 1000) && Number.isSafeInteger(line.cogsMinor) && line.cogsMinor >= 0 &&
-            validateLocalUnitPrice(line.catalogUnitPrice).valid && typeof line.overrideReason === "string") ||
+            validateLocalUnitPrice(line.catalogUnitPrice, backupCurrency).valid && typeof line.overrideReason === "string") ||
           sale.lines.reduce((sum, line) => sum + line.lineTotalMinor, 0) !== sale.total_minor ||
           sale.lines.reduce((sum, line) => sum + line.cogsMinor, 0) !== sale.cogs_minor) throw new Error("INVALID_BACKUP_COMPLETED_SALE");
       if (sale.source_draft_id) {
         const draft = invoices.get(sale.source_draft_id);
         if (!draft || draft.workspace_id !== sale.workspace_id || draft.status !== "draft" || draft.lines.length !== sale.lines.length ||
-            draft.lines.some((line, index) => line.productId !== sale.lines[index].productId || line.name !== sale.lines[index].name || line.unit !== sale.lines[index].unit || parseInventoryQuantity(line.quantity) !== sale.lines[index].quantityMilli || validateLocalUnitPrice(line.unitPrice).minor !== sale.lines[index].unitPriceMinor || (line.catalogUnitPrice || "") !== (sale.lines[index].catalogUnitPrice || "") || (line.overrideReason || "") !== (sale.lines[index].overrideReason || ""))) throw new Error("INVALID_BACKUP_COMPLETED_SALE");
+            draft.lines.some((line, index) => line.productId !== sale.lines[index].productId || line.name !== sale.lines[index].name || line.unit !== sale.lines[index].unit || parseInventoryQuantity(line.quantity) !== sale.lines[index].quantityMilli || validateLocalUnitPrice(line.unitPrice, backupCurrency).minor !== sale.lines[index].unitPriceMinor || (line.catalogUnitPrice || "") !== (sale.lines[index].catalogUnitPrice || "") || (line.overrideReason || "") !== (sale.lines[index].overrideReason || ""))) throw new Error("INVALID_BACKUP_COMPLETED_SALE");
       }
     }
     for (const expense of backup.data.operatingExpenses) {
@@ -296,6 +297,7 @@ export function validateLocalBackup(backup) {
 
 export function invoiceContentFingerprint(invoice) {
   return JSON.stringify({
+    currency: invoice.currency || "BDT",
     shop: invoice.shop,
     customer: invoice.customer,
     lines: invoice.lines,

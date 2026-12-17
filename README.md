@@ -1,49 +1,76 @@
-# DokanTools — V1 shop management and Draft Memo
+<div align="center">
+  <img src="docs/assets/dokantools-social-preview.png" alt="DokanTools — mobile-first shop management for independent retailers" width="100%" />
 
-DokanTools is a mobile-first shop-management application for small businesses in Bangladesh.
+  <h1>DokanTools</h1>
+  <p><strong>Practical shop management for independent retailers, wherever they trade.</strong></p>
+  <p>Start with private, browser-local inventory, purchase costing, expenses, and invoice drafts. Bangladesh is an initial market, not a product boundary.</p>
 
-> **V1 delivery baseline:** PR [#47](https://github.com/Hasnat26/DokanTools/pull/47) and documentation PRs [#50](https://github.com/Hasnat26/DokanTools/pull/50) and [#52](https://github.com/Hasnat26/DokanTools/pull/52) are merged into `delivery/dokantools-v1-2026-11-19`. Delivery candidate SHA at PR #52 merge: `81cf30a3feb9779e0b0ef7f43c88302298be84ed`. Post-merge CI [Run #205](https://github.com/Hasnat26/DokanTools/actions/runs/45321068072) completed with all five required jobs PASS. This is software/CI verification, not production authorization or external acceptance.
+  <p>
+    <a href="#quick-start"><img alt="Open the local workspace" src="https://img.shields.io/badge/OPEN-LOCAL_WORKSPACE-16845b?style=for-the-badge" /></a>
+    <a href="https://github.com/Hasnat26/DokanTools/issues"><img alt="Report an issue" src="https://img.shields.io/badge/REPORT-AN_ISSUE-26364a?style=for-the-badge" /></a>
+    <a href="https://github.com/Hasnat26/DokanTools/releases"><img alt="View releases" src="https://img.shields.io/badge/VIEW-RELEASES-c28b48?style=for-the-badge" /></a>
+  </p>
 
-See the [V1 release readiness tracker](./docs/V1-RELEASE-READINESS-TRACKER.md) and [release runbook](./docs/V1-RELEASE-READINESS-RUNBOOK.md) for the current gate status.
+  <p><code>Browser-local by default</code> · <code>12 workspace currencies</code> · <code>Invoice issuance OFF</code></p>
+</div>
 
-## PO-approved browser-first local invoice workspace
+## A quick look
 
-The approved migration is tracked in [Draft PR #55](https://github.com/Hasnat26/DokanTools/pull/55). Open `/local-invoice/` for the standalone browser-only invoice workspace.
+These are genuine screenshots of the current local application. The sample product and draft are synthetic demo data; no real shop or customer records are shown.
 
-- Invoice calculation, IndexedDB draft persistence, A6 PDF generation, download and device sharing run in the browser.
-- The local invoice path does not require Supabase Auth, PostgreSQL or an invoice API.
-- Google Drive backup/restore is manual and uses the customer's OAuth authorization with the Drive appDataFolder scope. Configure `NEXT_PUBLIC_GOOGLE_CLIENT_ID` with a public OAuth Web client ID only; never add a client secret.
-- Next.js is configured for static export to `out/`; Cloudflare Pages build output is `out`.
-- The local invoice workflow is draft-only. Invoice issuance remains OFF.
-- Legacy shop administration, catalogue, stock, memo, baki and public-shop features still use Supabase and are not yet local-first.
+<p align="center">
+  <img src="docs/screenshots/local-workspace-desktop.png" alt="DokanTools local workspace on desktop with synthetic Demo Notebook product and draft" width="88%" />
+  <br />
+  <em>Desktop · synthetic demo data</em>
+</p>
 
-See [architecture audit](./docs/ARCHITECTURE-AUDIT-BROWSER-FIRST-LOCAL-FIRST.md), [architecture diagram](./docs/ARCHITECTURE-BROWSER-FIRST-LOCAL-FIRST.md), [Cloudflare Pages setup](./docs/CLOUDFLARE-PAGES-STATIC-DEPLOYMENT.md), and [Google Drive backup setup](./docs/GOOGLE-DRIVE-BACKUP-SETUP.md).
+<p align="center">
+  <img src="docs/screenshots/local-workspace-mobile.png" alt="DokanTools local workspace on a mobile viewport" width="34%" />
+  <br />
+  <em>Mobile · synthetic demo data</em>
+</p>
 
-## Verified V1 scope
+## Current product scope
 
-- Authenticated Shop Profile create/edit, logo lifecycle and reload persistence.
-- Google Maps link validation; opt-in public shop profile and QR destination.
-- Shop-owned product categories and configurable catalogue CRUD.
-- Inventory-linked catalogue identity protection and PostgreSQL tenant-integrity controls.
-- Draft Memo creation/editing with multiple catalogue lines, quantity/unit-price validation and total calculation.
-- Optional Draft Memo discount, VAT/tax, paid and due calculations. These remain Draft Memo-only; Invoice-First is total-only under PO-10.
-- Local IndexedDB draft save, reload, edit and delete.
-- Print handler, A6 PDF generation/download, PDF lifecycle invalidation and browser-simulated share fallback.
-- Authenticated two-user category isolation against disposable local Supabase Auth/PostgREST/RLS.
+| Status | What it means today |
+| --- | --- |
+| **Implemented · local-first** | Browser-local workspace, product catalogue, opening stock and stock-movement ledger, purchase receipts, direct inbound-cost allocation, perpetual moving weighted-average cost, markup and round-up suggestions, operating expenses, completed-sale stock/COGS posting, gross/net profit summary, local backup import/export, and A6 draft PDF generation. |
+| **Implemented · currency** | New workspaces can select BDT, INR, PKR, USD, EUR, GBP, AED, SAR, CAD, AUD, JPY, or KWD. Formatting follows ISO currency precision. Currency locks after financial history exists. No exchange rates or automatic conversion are used. |
+| **Limited** | Local data belongs to the browser profile and device. There is no cross-device synchronization or concurrent-edit service. Google Drive backup is optional and requires owner-authorized OAuth configuration. Older account-backed pages remain a separate, limited Supabase-backed experience with their existing BDT assumptions. |
+| **OFF** | Invoice issuance. A completed sale records a local sale and stock movement; it does not create or issue an invoice. |
+| **Planned / policy pending** | Cross-device sync and conflict handling, correction/reversal and returns workflows, and any future invoice-issuance capability require separate design and approval. |
 
-See [PR #47 post-merge closeout](./docs/PR47-POST-MERGE-CLOSEOUT.md) for the functional matrix, A6 artifact hashes, security evidence and accepted software scope.
+### Important data behavior
 
-## Run locally
+- Existing local workspaces and legacy v1/v2/v3 backups are interpreted as BDT. The v4 backup records ISO currency codes and preserves them in financial snapshots.
+- Changing currency after products with prices, invoices, purchases, stock movements, completed sales, operating expenses, or customer balances exist is blocked. Importing a backup into a differently configured currency workspace is rejected. DokanTools does not convert or relabel those amounts.
+- Saving or editing a draft and generating, downloading, or sharing its PDF do not change stock. Only the explicit **Record completed sale** action updates stock and weighted-average COGS.
+- Local data is not a substitute for a tested off-device backup. Export a backup and store it somewhere safe.
 
-1. Use Node.js 20 or newer.
-2. Install dependencies: `npm ci`.
-3. Configure Supabase Auth and the public environment variables in `.env.local` using `.env.local.example`.
-4. Apply the repository's forward migrations to an isolated development database following the current migration documentation.
-5. Start the app: `npm run dev`.
+## Quick start
 
-Do not expose the Supabase service-role key to the browser. Tenant access depends on authenticated requests and database RLS.
+### Run the browser-local workspace
 
-## Verification
+Requirements: Node.js 20 or newer.
+
+```bash
+npm ci
+npm run dev
+```
+
+Open [http://localhost:3000/local-invoice/](http://localhost:3000/local-invoice/). The local workspace uses IndexedDB in that browser profile and does not need Supabase credentials. Start with synthetic records if you are evaluating the workflow.
+
+The rest of the application includes older account-backed routes. Their setup and data behavior differ from the browser-local workspace; do not treat those routes as proof of local-first operation.
+
+## Screens, workflows, and checks
+
+- **Inventory and costing:** create products, record opening stock and purchase receipts, allocate freight/handling by extended purchase value, and review moving weighted-average landed cost.
+- **Prices:** review a markup-based, upward-rounded suggestion, then explicitly save the selling price you choose.
+- **Drafts:** select catalogue products and retain a product, price, and currency snapshot. PDF output is a draft document, not an issued invoice.
+- **Expenses and profit:** keep operating expenses separate from acquisition costs. Gross profit is completed-sale revenue less weighted-average COGS; net profit is gross profit less operating expenses for the selected period.
+- **Backups:** JSON export/import is browser-local. Version 1, 2, and 3 backups retain BDT meaning; version 4 stores currency explicitly.
+
+Run the main local checks:
 
 ```bash
 npm run lint
@@ -54,21 +81,36 @@ npm run perf
 npm run build
 ```
 
-The CI workflow additionally runs PostgreSQL 17 integrity tests, disposable local Supabase migration/RLS checks, authenticated Chromium E2E, and A6 PDF verification.
+## Roadmap
 
-## Public shop privacy
+1. Continue isolated browser QA for inventory, backup recovery, mobile workflows, and A6 output.
+2. Design auditable corrections, reversals, returns, and damaged-stock handling before adding those workflows.
+3. Decide whether and how local data should synchronize across devices, including identity, encryption, conflict policy, and recovery.
+4. Keep invoice issuance disabled until its product policy, authorization, and operational gates are explicitly approved.
 
-- Shop profile publication is explicit opt-in.
-- Product publication is separately controlled.
-- Public product view is limited to product name, unit, sale price and stock-availability indicator.
-- Customer names/phones, dues, memo records and exact inventory quantities are not exposed through the public shop page.
+See [Batch 02 inventory and costing design](docs/implementation/BATCH-02-INVENTORY-COSTING-DESIGN.md), [Batch 02.1 inventory foundation](docs/implementation/BATCH-02.1-LOCAL-INVENTORY-FOUNDATION.md), [Batch 02.2 sales and expenses](docs/implementation/BATCH-02.2-LOCAL-SALES-AND-EXPENSES.md), and [currency support notes](docs/implementation/LOCAL-WORKSPACE-CURRENCY.md).
 
-## Release boundary and remaining work
+## Contributing
 
-PR #47 software integration and PR #52 release-readiness documentation are merged. Invoice issuance remains OFF. The API returns HTTP 423 with `INVOICE_ISSUE_DISABLED_PENDING_PO_APPROVAL` for a valid issue request; the database runtime control is seeded disabled and inaccessible to the authenticated role, and the transaction RPC fails closed while disabled.
+Bug reports and focused improvements are welcome. Please use synthetic data in issue reports, include the route and browser, and never attach credentials, customer records, or an unredacted backup.
 
-Still outstanding: approved DokanTools hosting target identification, target-matched migration and backup/restore/rollback drills, physical Android Chrome native share, WhatsApp delivery to a real consenting recipient, and physical A6 printer/driver acceptance. These are tracked in the [release readiness tracker](./docs/V1-RELEASE-READINESS-TRACKER.md) and [Issue #51](https://github.com/Hasnat26/DokanTools/issues/51). Production deployment, hosted production migration, customer pilot and invoice activation require separate PO authorization; invoice issuance must remain OFF.
+- [Report an issue](https://github.com/Hasnat26/DokanTools/issues)
+- [Review contribution guidance](CONTRIBUTING.md)
+- [Browse releases](https://github.com/Hasnat26/DokanTools/releases)
 
-Full offline transaction outbox/sync, conflict resolution, and linked invoice-settlement workflows remain outside the verified V1 scope.
+If this project is useful to your shop or your work, consider [starring the repository](https://github.com/Hasnat26/DokanTools).
 
-The separate browser-local demo at `/draft-memo-demo.html` is not the authenticated Supabase workflow. See [Draft Memo demo notes](./docs/DRAFT_MEMO_MVP_DEMO.md).
+## Project history and audit records
+
+The links below preserve earlier release decisions and validation evidence. Historical claims describe their checkpoint and are not assertions of current hosting, production acceptance, or invoice authorization.
+
+- [V1 release readiness tracker](docs/V1-RELEASE-READINESS-TRACKER.md) and [release runbook](docs/V1-RELEASE-READINESS-RUNBOOK.md)
+- [PR #47 post-merge closeout](docs/PR47-POST-MERGE-CLOSEOUT.md) and [PR #47 scope and decisions](docs/PR47-SCOPE-AND-DECISIONS.md)
+- [Browser-first/local-first architecture audit](docs/ARCHITECTURE-AUDIT-BROWSER-FIRST-LOCAL-FIRST.md) and [architecture diagram](docs/ARCHITECTURE-BROWSER-FIRST-LOCAL-FIRST.md)
+- [Historical backup compatibility evidence](qa/local-first-backup/EVIDENCE-QA-R4.md) and [Batch 02.1 IndexedDB browser evidence](qa/local-first-backup/EVIDENCE-BATCH-02.1-INDEXEDDB-BROWSER-RUNTIME.md)
+- [PostgreSQL invoice integration evidence](docs/engineering-history/INVOICE_POSTGRES_INTEGRATION_RUN_2026-12-17.md)
+- [Static Pages hosting notes](docs/CLOUDFLARE-PAGES-STATIC-DEPLOYMENT.md) and [Google Drive backup setup](docs/GOOGLE-DRIVE-BACKUP-SETUP.md)
+
+## Repository presentation handoff
+
+GitHub repository settings are intentionally unchanged. See [the presentation handoff](docs/engineering-history/GITHUB-PRESENTATION-HANDOFF.md) for a suggested repository description and topics, plus the manual Social Preview upload steps. The preview image is included at [`docs/assets/dokantools-social-preview.png`](docs/assets/dokantools-social-preview.png).

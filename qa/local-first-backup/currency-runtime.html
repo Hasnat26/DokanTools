@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Local currency IndexedDB runtime</title>
+<pre id="result">RUNNING</pre>
+<script type="module">
+import { localFirstStore, getOrCreateLocalWorkspace, saveLocalWorkspace } from "./local-first-store.mjs";
+import { createLocalInvoiceDraft, validateLocalBackup } from "./local-first-invoice.mjs";
+import { formatLocalCurrency, parseCurrencyMinor } from "./local-currency.mjs";
+
+const output = document.querySelector("#result");
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+const result = [];
+try {
+  const workspace = await getOrCreateLocalWorkspace();
+  assert(workspace.currency === "BDT", "new workspaces default to BDT");
+  const kwd = { ...workspace, currency: "KWD", priceRoundUpMinor: 1000 };
+  await saveLocalWorkspace(kwd);
+  assert((await getOrCreateLocalWorkspace()).currency === "KWD", "new currency selection persists");
+  const product = { id: "currency-demo-product", workspace_id: workspace.id, name: "Synthetic Currency Notebook", unit: "pc", unitPrice: "2.345", currency: "KWD" };
+  await localFirstStore.createProductWithOpeningStock({ product, workspaceId: workspace.id, quantity: "2", unitCostMinor: 1500, currency: "KWD" });
+  const stock = await localFirstStore.listInventoryProducts(workspace.id);
+  assert(stock[0].onHandMilli === 2000 && stock[0].inventoryValueMinor === 3000, "opening stock records KWD minor units in the ledger");
+  assert(formatLocalCurrency(1234, "KWD").includes("1.234"), "KWD displays three fraction digits");
+  assert(parseCurrencyMinor("1.234", "KWD") === 1234, "KWD input parses three fraction digits");
+  const draft = createLocalInvoiceDraft({ workspaceId: workspace.id, id: "currency-demo-draft", currency: "KWD", shop: {}, customer: {}, lines: [{ name: product.name, quantity: "1", unit: "pc", unitPrice: "2.345", productId: product.id, catalogUnitPrice: "2.345" }] });
+  await localFirstStore.saveInvoice(draft, workspace.id);
+  const savedDraft = await localFirstStore.getInvoice(draft.id);
+  assert(savedDraft.currency === "KWD" && savedDraft.total_minor === 2345, "draft preserves currency and selected-price snapshot");
+  const before = await localFirstStore.listStockMovements(workspace.id);
+  assert(before.length === 1, "draft save leaves stock movement count unchanged");
+  const backup = await localFirstStore.exportBackup(kwd);
+  assert(backup.schemaVersion === 4 && backup.workspace.currency === "KWD" && validateLocalBackup(backup), "v4 export validates and preserves workspace currency");
+  await new Promise((resolve, reject) => { const request = indexedDB.deleteDatabase("dokantools-local-first"); request.onsuccess = resolve; request.onerror = () => reject(request.error); });
+  const target = { ...kwd, id: "currency-restore-target" };
+  await saveLocalWorkspace(target);
+  await localFirstStore.restoreBackup(backup, target, "merge");
+  assert((await localFirstStore.getInvoice(draft.id)).currency === "KWD", "backup restore preserves invoice currency snapshot");
+  let locked = false;
+  try { await saveLocalWorkspace({ ...target, currency: "USD" }); } catch (error) { locked = error.message === "WORKSPACE_CURRENCY_LOCKED"; }
+  assert(locked, "currency changes lock after financial records exist");
+  let mismatch = false;
+  const legacyBdt = { schemaVersion: 1, workspace: { id: "legacy-bdt", name: "Legacy" }, data: { invoices: [], products: [], customers: [] } };
+  try { await localFirstStore.restoreBackup(legacyBdt, target, "merge"); } catch (error) { mismatch = error.message === "BACKUP_CURRENCY_MISMATCH"; }
+  assert(mismatch, "v1 backup cannot be imported into KWD workspace or silently relabeled");
+  const balanceWorkspace = { id: "customer-balance-workspace", name: "Synthetic balance workspace", currency: "BDT" };
+  await saveLocalWorkspace(balanceWorkspace);
+  await localFirstStore.saveCustomer({ id: "synthetic-customer-with-balance", name: "Demo Balance Customer", phone: "", balance_minor: 1250 }, balanceWorkspace.id);
+  const balanceBackup = await localFirstStore.exportBackup(balanceWorkspace);
+  assert(balanceBackup.data.customers[0].currency === "BDT", "v4 backup preserves the currency of customer balances");
+  let balanceLocked = false;
+  try { await saveLocalWorkspace({ ...balanceWorkspace, currency: "EUR" }); } catch (error) { balanceLocked = error.message === "WORKSPACE_CURRENCY_LOCKED"; }
+  assert(balanceLocked, "a non-zero customer balance locks currency in its own workspace");
+  result.push("PASS: new workspace BDT default and persisted KWD selection");
+  result.push("PASS: KWD precision, opening-stock ledger, draft currency snapshot, and no draft stock movement");
+  result.push("PASS: schema v4 backup round trip preserves currency and invoice snapshots");
+  result.push("PASS: currency lock and legacy BDT backup mismatch refusal");
+  result.push("PASS: non-zero customer balance currency is preserved in v4 backup and locks only its own workspace");
+  output.textContent = "LOCAL CURRENCY INDEXEDDB RUNTIME RESULT: PASS\n" + result.join("\n");
+  document.documentElement.dataset.qaResult = "pass";
+} catch (error) {
+  output.textContent = "LOCAL CURRENCY INDEXEDDB RUNTIME RESULT: FAIL\n" + result.join("\n") + "\nFAIL: " + (error.stack || error.message);
+  document.documentElement.dataset.qaResult = "fail";
+}
+</script>
+</html>

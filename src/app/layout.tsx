@@ -4,8 +4,8 @@ import Header from "@/components/Header";
 import PwaRegister from "@/components/PwaRegister";
 
 export const metadata: Metadata = {
-  title: "DokanTools — Digital tools for small shops",
-  description: "Baki Khata, memo, stock alert and QR shop pages, made simple.",
+  title: "DokanTools — Local-first shop management",
+  description: "Mobile-first inventory, purchase costing, expenses, and invoice drafts for independent retailers.",
   manifest: "/manifest.webmanifest"
 };
 

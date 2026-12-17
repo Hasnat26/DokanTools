@@ -1,5 +1,6 @@
 import { shouldApplyBackupRecord, validateLocalBackup, validateLocalUnitPrice } from "./local-first-invoice.mjs";
 import { calculateMovingWeightedAverage, calculateReceiptCostAllocation, createLocalFirstSchema, parseInventoryQuantity, calculateLocalProfit } from "./local-inventory-domain.mjs";
+import { formatCurrencyInput, isLocalCurrency } from "./local-currency.mjs";
 
 const DB_NAME = "dokantools-local-first";
 const DB_VERSION = 3;
@@ -56,9 +57,12 @@ export async function getOrCreateLocalWorkspace() {
   if (!workspace) {
     const id = globalThis.crypto?.randomUUID?.();
     if (!id) { db.close(); throw new Error("SECURE_RANDOM_UNAVAILABLE"); }
-    workspace = { id, name: "My shop", address: "", phone: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    workspace = { id, name: "My shop", address: "", phone: "", currency: "BDT", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
     store.put(workspace);
     store.put({ id: "active", active_workspace_id: id });
+  } else if (!workspace.currency) {
+    workspace = { ...workspace, currency: "BDT" };
+    store.put(workspace);
   }
   await transactionDone(tx);
   db.close();
@@ -67,12 +71,32 @@ export async function getOrCreateLocalWorkspace() {
 
 export async function saveLocalWorkspace(workspace) {
   if (!workspace?.id) throw new Error("WORKSPACE_ID_REQUIRED");
+  const currency = workspace.currency || "BDT";
+  if (!isLocalCurrency(currency)) throw new Error("UNSUPPORTED_CURRENCY");
   const db = await openDb();
-  const tx = db.transaction("workspace", "readwrite");
+  const tx = db.transaction(["workspace", ...RECORD_STORES, ...INVENTORY_STORES, ...SALE_STORES], "readwrite");
   const store = tx.objectStore("workspace");
-  store.put({ ...workspace, updated_at: new Date().toISOString() });
+  const done = transactionDone(tx);
+  const existing = await requestValue(store.get(workspace.id));
+  if (existing && (existing.currency || "BDT") !== currency) {
+    const hasInvoices = (await requestValue(tx.objectStore("invoices").index("workspace_id").count(workspace.id))) > 0;
+    const hasProducts = (await requestValue(tx.objectStore("products").index("workspace_id").count(workspace.id))) > 0;
+    const hasReceipts = (await requestValue(tx.objectStore("purchaseReceipts").index("workspace_id").count(workspace.id))) > 0;
+    const hasMovements = (await requestValue(tx.objectStore("stockMovements").index("workspace_id").count(workspace.id))) > 0;
+    const hasSales = (await requestValue(tx.objectStore("completedSales").index("workspace_id").count(workspace.id))) > 0;
+    const hasExpenses = (await requestValue(tx.objectStore("operatingExpenses").index("workspace_id").count(workspace.id))) > 0;
+    const customers = await requestValue(tx.objectStore("customers").index("workspace_id").getAll(workspace.id));
+    const hasBalances = customers.some(customer => [customer.balance, customer.balance_minor, customer.due, customer.due_minor].some(value => Number(value || 0) !== 0));
+    if (hasInvoices || hasProducts || hasReceipts || hasMovements || hasSales || hasExpenses || hasBalances) {
+      try { tx.abort(); } catch {}
+      await done.catch(() => {});
+      db.close();
+      throw new Error("WORKSPACE_CURRENCY_LOCKED");
+    }
+  }
+  store.put({ ...workspace, currency, updated_at: new Date().toISOString() });
   store.put({ id: "active", active_workspace_id: workspace.id });
-  await transactionDone(tx);
+  await done;
   db.close();
   return true;
 }
@@ -105,9 +129,9 @@ async function listRecords(storeName, workspaceId) {
 async function putRecord(storeName, record, workspaceId, invalidatePdf = false, requireExisting = false) {
   if (!record?.id || !workspaceId) throw new Error("LOCAL_RECORD_ID_REQUIRED");
   if (record.workspace_id && record.workspace_id !== workspaceId) throw new Error("WORKSPACE_MISMATCH");
-  if (storeName === "products" && (!record.name?.trim() || !record.unit?.trim() || !validateLocalUnitPrice(record.unitPrice).valid)) throw new Error("INVALID_PRODUCT");
+  if (storeName === "products" && (!record.name?.trim() || !record.unit?.trim())) throw new Error("INVALID_PRODUCT");
   const db = await openDb();
-  const tx = db.transaction(storeName === "products" ? [storeName, "stockMovements"] : storeName, "readwrite");
+  const tx = db.transaction([...new Set([storeName, "workspace", ...(storeName === "products" ? ["stockMovements"] : [])])], "readwrite");
   const store = tx.objectStore(storeName);
   const completion = transactionDone(tx).then(() => null, error => error);
   try {
@@ -128,6 +152,10 @@ async function putRecord(storeName, record, workspaceId, invalidatePdf = false, 
       if (transactionError) throw transactionError;
       throw ownershipError;
     }
+    const workspace = await requestValue(tx.objectStore("workspace").get(workspaceId));
+    const currency = workspace?.currency || "BDT";
+    if ((record.currency || currency) !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
+    if (storeName === "products" && !validateLocalUnitPrice(record.unitPrice, currency).valid) throw new Error("INVALID_PRODUCT");
     if (storeName === "products" && old && old.unit !== record.unit) {
       const movements = await requestValue(tx.objectStore("stockMovements").index("product_id").getAll(record.id));
       if (movements.some(item => item.workspace_id === workspaceId)) throw new Error("PRODUCT_UNIT_HAS_STOCK_HISTORY");
@@ -136,6 +164,7 @@ async function putRecord(storeName, record, workspaceId, invalidatePdf = false, 
     const next = {
       ...old,
       ...record,
+      currency,
       workspace_id: workspaceId,
       created_at: old?.created_at || record.created_at || now,
       updated_at: now,
@@ -229,15 +258,17 @@ export const localFirstStore = {
       return { ...product, ...balance, lastPurchaseUnitCostMinor: lastPurchase?.unit_cost_minor ?? null, hasStockHistory: productMovements.length > 0 };
     });
   },
-  async recordOpeningStock({ id = globalThis.crypto?.randomUUID?.(), workspaceId, productId, quantity, unitCostMinor, effectiveAt = new Date().toISOString() }) {
+  async recordOpeningStock({ id = globalThis.crypto?.randomUUID?.(), workspaceId, productId, quantity, unitCostMinor, currency = "BDT", effectiveAt = new Date().toISOString() }) {
     const quantityMilli = parseInventoryQuantity(quantity);
     if (!id || !workspaceId || !productId || quantityMilli === null || quantityMilli <= 0 || !Number.isSafeInteger(unitCostMinor) || unitCostMinor <= 0) throw new Error("INVALID_OPENING_STOCK");
     const db = await openDb();
     let tx;
     try {
-      tx = db.transaction(["products", "stockMovements"], "readwrite");
+      tx = db.transaction(["products", "stockMovements", "workspace"], "readwrite");
       const done = transactionDone(tx).then(() => null, error => error);
       const product = await requestValue(tx.objectStore("products").get(productId));
+      const workspace = await requestValue(tx.objectStore("workspace").get(workspaceId));
+      if ((workspace?.currency || "BDT") !== currency || (product.currency || "BDT") !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
       assertLocalWorkspaceOwnership(product, workspaceId);
       if (!product.unit?.trim()) throw new Error("INVALID_PRODUCT_UNIT");
       const existing = await requestValue(tx.objectStore("stockMovements").index("product_id").getAll(productId));
@@ -245,7 +276,7 @@ export const localFirstStore = {
       if (existing.length) throw new Error("OPENING_STOCK_ALREADY_RECORDED");
       const valueDeltaMinor = Math.round(quantityMilli * unitCostMinor / 1000);
       if (!Number.isSafeInteger(valueDeltaMinor) || valueDeltaMinor <= 0) throw new Error("INVALID_OPENING_STOCK");
-      tx.objectStore("stockMovements").add({ id, workspace_id: workspaceId, product_id: productId, quantityDeltaMilli: quantityMilli, valueDeltaMinor, unit: product.unit, event_type: "opening_stock", event_id: id, effective_at: effectiveAt, recorded_at: new Date().toISOString(), unit_cost_minor: unitCostMinor });
+      tx.objectStore("stockMovements").add({ id, workspace_id: workspaceId, product_id: productId, currency, quantityDeltaMilli: quantityMilli, valueDeltaMinor, unit: product.unit, event_type: "opening_stock", event_id: id, effective_at: effectiveAt, recorded_at: new Date().toISOString(), unit_cost_minor: unitCostMinor });
       const transactionError = await done;
       if (transactionError) throw transactionError;
       return true;
@@ -260,20 +291,24 @@ export const localFirstStore = {
    * @param {Array<{id: string, category: string, amountMinor: number}>} [options.directCosts]
    * @param {string} [options.receivedAt]
    * @param {string} [options.supplierReference]
+   * @param {string} [options.currency]
    */
   async recordPurchaseReceipt(options) {
     const { id = globalThis.crypto?.randomUUID?.(), workspaceId, lines, receivedAt = new Date().toISOString(), supplierReference = "" } = options;
+    const currency = options.currency || "BDT";
     const directCosts = options.directCosts || [];
     if (!id || !workspaceId) throw new Error("INVALID_RECEIPT");
     const allocation = calculateReceiptCostAllocation(lines, directCosts);
     const db = await openDb();
     let tx;
     try {
-      tx = db.transaction(["products", "purchaseReceipts", "stockMovements"], "readwrite");
+      tx = db.transaction(["products", "purchaseReceipts", "stockMovements", "workspace"], "readwrite");
       const done = transactionDone(tx).then(() => null, error => error);
       const productStore = tx.objectStore("products");
       const receiptStore = tx.objectStore("purchaseReceipts");
       const movementStore = tx.objectStore("stockMovements");
+      const workspace = await requestValue(tx.objectStore("workspace").get(workspaceId));
+      if (!isLocalCurrency(currency) || (workspace?.currency || "BDT") !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
       const existingReceipt = await requestValue(receiptStore.get(id));
       if (existingReceipt) {
         assertLocalWorkspaceOwnership(existingReceipt, workspaceId);
@@ -284,6 +319,7 @@ export const localFirstStore = {
         if (productById.has(line.productId)) throw new Error("DUPLICATE_RECEIPT_PRODUCT");
         const product = await requestValue(productStore.get(line.productId));
         assertLocalWorkspaceOwnership(product, workspaceId);
+        if ((product.currency || "BDT") !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
         if (line.unit && line.unit !== product.unit) throw new Error("PRODUCT_UNIT_MISMATCH");
         productById.set(line.productId, product);
       }
@@ -294,12 +330,13 @@ export const localFirstStore = {
           purchaseAmountMinor: line.purchaseAmountMinor, allocatedDirectCostMinor: line.allocatedDirectCostMinor,
           landedCostMinor: line.landedCostMinor };
       });
-      const receipt = { id, workspace_id: workspaceId, received_at: receivedAt, supplierReference: String(supplierReference).trim(), currency: "BDT", allocationMethod: "extended_purchase_value",
+      const receipt = { id, workspace_id: workspaceId, received_at: receivedAt, supplierReference: String(supplierReference).trim(), currency, allocationMethod: "extended_purchase_value",
         purchaseTotalMinor: allocation.purchaseTotalMinor, directCostTotalMinor: allocation.directCostTotalMinor,
         directCosts: allocation.directCosts, lines: receiptLines, product_ids: receiptLines.map(line => line.productId), created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
       receiptStore.add(receipt);
       for (const line of allocation.lines) {
         movementStore.add({ id: globalThis.crypto?.randomUUID?.(), workspace_id: workspaceId, product_id: line.productId,
+          currency,
           quantityDeltaMilli: line.quantityMilli, valueDeltaMinor: line.landedCostMinor, unit: productById.get(line.productId).unit,
           event_type: "purchase_receipt", event_id: id, effective_at: receivedAt, recorded_at: new Date().toISOString(),
           receipt_line_id: line.id, unit_cost_minor: line.purchaseUnitCostMinor });
@@ -310,22 +347,24 @@ export const localFirstStore = {
     } catch (error) { try { tx?.abort(); } catch {} throw error; }
     finally { db.close(); }
   },
-  async createProductWithOpeningStock({ product, workspaceId, quantity = "", unitCostMinor = 0 }) {
-    if (!product?.id || !workspaceId || !product.name?.trim() || !product.unit?.trim() || !validateLocalUnitPrice(product.unitPrice).valid) throw new Error("INVALID_PRODUCT");
+  async createProductWithOpeningStock({ product, workspaceId, quantity = "", unitCostMinor = 0, currency = "BDT" }) {
+    if (!product?.id || !workspaceId || !product.name?.trim() || !product.unit?.trim() || !isLocalCurrency(currency) || !validateLocalUnitPrice(product.unitPrice, currency).valid) throw new Error("INVALID_PRODUCT");
     const hasOpening = String(quantity).trim() !== "";
     const quantityMilli = hasOpening ? parseInventoryQuantity(quantity) : 0;
     if (hasOpening && (quantityMilli === null || quantityMilli <= 0 || !Number.isSafeInteger(unitCostMinor) || unitCostMinor <= 0)) throw new Error("INVALID_OPENING_STOCK");
     const db = await openDb();
     let tx;
     try {
-      tx = db.transaction(["products", "stockMovements"], "readwrite");
+      tx = db.transaction(["products", "stockMovements", "workspace"], "readwrite");
       const done = transactionDone(tx).then(() => null, error => error);
       const now = new Date().toISOString();
-      tx.objectStore("products").add({ ...product, workspace_id: workspaceId, created_at: now, updated_at: now });
+      const workspace = await requestValue(tx.objectStore("workspace").get(workspaceId));
+      if ((workspace?.currency || "BDT") !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
+      tx.objectStore("products").add({ ...product, currency, workspace_id: workspaceId, created_at: now, updated_at: now });
       if (hasOpening) {
         const valueDeltaMinor = Math.round(quantityMilli * unitCostMinor / 1000);
         if (!Number.isSafeInteger(valueDeltaMinor) || valueDeltaMinor <= 0) throw new Error("INVALID_OPENING_STOCK");
-        tx.objectStore("stockMovements").add({ id: globalThis.crypto.randomUUID(), workspace_id: workspaceId, product_id: product.id, quantityDeltaMilli: quantityMilli, valueDeltaMinor, unit: product.unit, event_type: "opening_stock", event_id: product.id, effective_at: now, recorded_at: now, unit_cost_minor: unitCostMinor });
+        tx.objectStore("stockMovements").add({ id: globalThis.crypto.randomUUID(), workspace_id: workspaceId, product_id: product.id, currency, quantityDeltaMilli: quantityMilli, valueDeltaMinor, unit: product.unit, event_type: "opening_stock", event_id: product.id, effective_at: now, recorded_at: now, unit_cost_minor: unitCostMinor });
       }
       const failed = await done;
       if (failed) throw failed;
@@ -333,23 +372,25 @@ export const localFirstStore = {
     } catch (error) { try { tx?.abort(); } catch {} throw error; }
     finally { db.close(); }
   },
-  async recordCompletedSale({ id = globalThis.crypto?.randomUUID?.(), workspaceId, lines, sourceDraftId = "", completedAt = new Date().toISOString() }) {
+  async recordCompletedSale({ id = globalThis.crypto?.randomUUID?.(), workspaceId, lines, sourceDraftId = "", currency = "BDT", completedAt = new Date().toISOString() }) {
     if (!id || !workspaceId || typeof sourceDraftId !== "string" || !sourceDraftId.trim() || !Array.isArray(lines) || !lines.length) throw new Error("INVALID_COMPLETED_SALE");
     const normalized = lines.map(line => {
       const quantityMilli = parseInventoryQuantity(line.quantity);
-      const price = validateLocalUnitPrice(line.unitPrice);
-      const catalogPrice = line.catalogUnitPrice ? validateLocalUnitPrice(line.catalogUnitPrice) : null;
+      const price = validateLocalUnitPrice(line.unitPrice, currency);
+      const catalogPrice = line.catalogUnitPrice ? validateLocalUnitPrice(line.catalogUnitPrice, currency) : null;
       if (!line.productId || !String(line.name || "").trim() || !String(line.unit || "").trim() || quantityMilli === null || quantityMilli <= 0 || !price.valid || (catalogPrice && !catalogPrice.valid) ||
           (catalogPrice && catalogPrice.minor !== price.minor && !String(line.overrideReason || "").trim())) throw new Error("INVALID_COMPLETED_SALE_LINE");
       return { ...line, name: String(line.name).trim(), unit: String(line.unit).trim(), quantityMilli, unitPriceMinor: price.minor };
     });
-    const requestFingerprint = JSON.stringify({ sourceDraftId, lines: normalized.map(({ productId, name, unit, quantityMilli, unitPriceMinor, catalogUnitPrice, overrideReason }) => ({ productId, name, unit, quantityMilli, unitPriceMinor, catalogUnitPrice, overrideReason })) });
+    const requestFingerprint = JSON.stringify({ sourceDraftId, currency, lines: normalized.map(({ productId, name, unit, quantityMilli, unitPriceMinor, catalogUnitPrice, overrideReason }) => ({ productId, name, unit, quantityMilli, unitPriceMinor, catalogUnitPrice, overrideReason })) });
     const db = await openDb();
     let tx;
     try {
-      tx = db.transaction(["products", "stockMovements", "completedSales", "invoices"], "readwrite");
+      tx = db.transaction(["products", "stockMovements", "completedSales", "invoices", "workspace"], "readwrite");
       const done = transactionDone(tx).then(() => null, error => error);
       const sales = tx.objectStore("completedSales");
+      const workspace = await requestValue(tx.objectStore("workspace").get(workspaceId));
+      if (!isLocalCurrency(currency) || (workspace?.currency || "BDT") !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
       const old = await requestValue(sales.get(id));
       if (old) {
         assertLocalWorkspaceOwnership(old, workspaceId);
@@ -362,7 +403,7 @@ export const localFirstStore = {
         const sourceDraft = await requestValue(tx.objectStore("invoices").get(sourceDraftId));
         assertLocalWorkspaceOwnership(sourceDraft, workspaceId);
         if (sourceDraft.status !== "draft" || !Array.isArray(sourceDraft.lines) || sourceDraft.lines.length !== normalized.length ||
-            sourceDraft.lines.some((line, index) => line.productId !== normalized[index].productId || line.name !== normalized[index].name || line.unit !== normalized[index].unit || line.quantity !== String(normalized[index].quantity) || validateLocalUnitPrice(line.unitPrice).minor !== normalized[index].unitPriceMinor || (line.catalogUnitPrice || "") !== (normalized[index].catalogUnitPrice || "") || (line.overrideReason || "") !== (normalized[index].overrideReason || ""))) throw new Error("SALE_DRAFT_MISMATCH");
+            (sourceDraft.currency || "BDT") !== currency || sourceDraft.lines.some((line, index) => line.productId !== normalized[index].productId || line.name !== normalized[index].name || line.unit !== normalized[index].unit || line.quantity !== String(normalized[index].quantity) || validateLocalUnitPrice(line.unitPrice, currency).minor !== normalized[index].unitPriceMinor || (line.catalogUnitPrice || "") !== (normalized[index].catalogUnitPrice || "") || (line.overrideReason || "") !== (normalized[index].overrideReason || ""))) throw new Error("SALE_DRAFT_MISMATCH");
         const priorDraftSale = await requestValue(sales.index("workspace_source_draft").get([workspaceId, sourceDraftId]));
         if (priorDraftSale) {
           if (priorDraftSale.request_fingerprint !== requestFingerprint) throw new Error("SALE_IDEMPOTENCY_CONFLICT");
@@ -375,6 +416,7 @@ export const localFirstStore = {
       for (const line of normalized) {
         const product = await requestValue(tx.objectStore("products").get(line.productId));
         assertLocalWorkspaceOwnership(product, workspaceId);
+        if ((product.currency || "BDT") !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
         if (product.unit !== line.unit) throw new Error("PRODUCT_UNIT_MISMATCH");
         const entry = byProduct.get(line.productId) || { product, quantityMilli: 0, lines: [] };
         entry.quantityMilli += line.quantityMilli;
@@ -413,14 +455,14 @@ export const localFirstStore = {
           if (!Number.isSafeInteger(lineValueNumerator)) throw new Error("INVENTORY_AMOUNT_OVERFLOW");
           const lineTotalMinor = Math.round(lineValueNumerator / 1000);
           if (!Number.isSafeInteger(lineTotalMinor) || lineTotalMinor <= 0) throw new Error("INVALID_COMPLETED_SALE_LINE");
-          saleLines.push({ name: line.name, productId, unit: line.unit, quantityMilli: line.quantityMilli, unitPriceMinor: line.unitPriceMinor, lineTotalMinor, cogsMinor: lineCogs[index], catalogUnitPrice: line.catalogUnitPrice || (line.unitPriceMinor / 100).toFixed(2), overrideReason: line.overrideReason || "" });
+          saleLines.push({ name: line.name, productId, unit: line.unit, quantityMilli: line.quantityMilli, unitPriceMinor: line.unitPriceMinor, lineTotalMinor, cogsMinor: lineCogs[index], catalogUnitPrice: line.catalogUnitPrice || formatCurrencyInput(line.unitPriceMinor, currency), overrideReason: line.overrideReason || "" });
           cogsMinor += lineCogs[index];
         });
-        movements.add({ id: globalThis.crypto.randomUUID(), workspace_id: workspaceId, product_id: productId, quantityDeltaMilli: -entry.quantityMilli, valueDeltaMinor: -productCogs, unit: entry.product.unit, event_type: "completed_sale", event_id: id, effective_at: completedAt, recorded_at: new Date().toISOString(), unit_cost_minor: entry.quantityMilli ? Math.round(productCogs * 1000 / entry.quantityMilli) : 0 });
+        movements.add({ id: globalThis.crypto.randomUUID(), workspace_id: workspaceId, product_id: productId, currency, quantityDeltaMilli: -entry.quantityMilli, valueDeltaMinor: -productCogs, unit: entry.product.unit, event_type: "completed_sale", event_id: id, effective_at: completedAt, recorded_at: new Date().toISOString(), unit_cost_minor: entry.quantityMilli ? Math.round(productCogs * 1000 / entry.quantityMilli) : 0 });
       }
       const totalMinor = saleLines.reduce((sum, line) => sum + line.lineTotalMinor, 0);
       if (!Number.isSafeInteger(totalMinor) || !Number.isSafeInteger(cogsMinor)) throw new Error("INVENTORY_AMOUNT_OVERFLOW");
-      const sale = { id, workspace_id: workspaceId, source_draft_id: sourceDraftId, completed_at: completedAt, status: "completed", invoice_issued: false, lines: saleLines, total_minor: totalMinor, cogs_minor: cogsMinor, request_fingerprint: requestFingerprint, created_at: new Date().toISOString() };
+      const sale = { id, workspace_id: workspaceId, currency, source_draft_id: sourceDraftId, completed_at: completedAt, status: "completed", invoice_issued: false, lines: saleLines, total_minor: totalMinor, cogs_minor: cogsMinor, request_fingerprint: requestFingerprint, created_at: new Date().toISOString() };
       sales.add(sale);
       const failed = await done;
       if (failed) throw failed;
@@ -428,10 +470,10 @@ export const localFirstStore = {
     } catch (error) { try { tx?.abort(); } catch {} throw error; }
     finally { db.close(); }
   },
-  async recordOperatingExpense({ id = globalThis.crypto?.randomUUID?.(), workspaceId, expenseDate, category, description, amountMinor }) {
+  async recordOperatingExpense({ id = globalThis.crypto?.randomUUID?.(), workspaceId, expenseDate, category, description, amountMinor, currency = "BDT" }) {
     const parsedExpenseDate = Date.parse(`${expenseDate}T00:00:00.000Z`);
     if (!id || !workspaceId || !/^\d{4}-\d{2}-\d{2}$/.test(String(expenseDate)) || !Number.isFinite(parsedExpenseDate) || new Date(parsedExpenseDate).toISOString().slice(0, 10) !== expenseDate || !String(category || "").trim() || !String(description || "").trim() || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new Error("INVALID_OPERATING_EXPENSE");
-    return putRecord("operatingExpenses", { id, workspace_id: workspaceId, expense_date: expenseDate, category: category.trim(), description: description.trim(), amount_minor: amountMinor }, workspaceId);
+    return putRecord("operatingExpenses", { id, workspace_id: workspaceId, currency, expense_date: expenseDate, category: category.trim(), description: description.trim(), amount_minor: amountMinor }, workspaceId);
   },
   listCompletedSales: workspaceId => listRecords("completedSales", workspaceId),
   listOperatingExpenses: workspaceId => listRecords("operatingExpenses", workspaceId),
@@ -442,6 +484,25 @@ export const localFirstStore = {
   saveCustomer: (customer, workspaceId) => putRecord("customers", customer, workspaceId),
   updateCustomer: (customer, workspaceId) => putRecord("customers", customer, workspaceId, false, true),
   deleteCustomer: (id, workspaceId) => deleteRecord("customers", id, workspaceId),
+  async isCurrencyChangeLocked(workspaceId) {
+    const db = await openDb();
+    const tx = db.transaction([...RECORD_STORES, ...INVENTORY_STORES, ...SALE_STORES], "readonly");
+    const completion = transactionDone(tx).then(() => null, error => error);
+    try {
+      const [invoices, products, receipts, movements, sales, expenses, customers] = await Promise.all([
+        requestValue(tx.objectStore("invoices").index("workspace_id").count(workspaceId)),
+        requestValue(tx.objectStore("products").index("workspace_id").count(workspaceId)),
+        requestValue(tx.objectStore("purchaseReceipts").index("workspace_id").count(workspaceId)),
+        requestValue(tx.objectStore("stockMovements").index("workspace_id").count(workspaceId)),
+        requestValue(tx.objectStore("completedSales").index("workspace_id").count(workspaceId)),
+        requestValue(tx.objectStore("operatingExpenses").index("workspace_id").count(workspaceId)),
+        requestValue(tx.objectStore("customers").index("workspace_id").getAll(workspaceId)),
+      ]);
+      const transactionError = await completion;
+      if (transactionError) throw transactionError;
+      return Boolean(invoices || products || receipts || movements || sales || expenses || customers.some(customer => [customer.balance, customer.balance_minor, customer.due, customer.due_minor].some(value => Number(value || 0) !== 0)));
+    } finally { db.close(); }
+  },
   async exportBackup(workspace) {
     if (!workspace?.id) throw new Error("WORKSPACE_ID_REQUIRED");
     const [invoices, products, customers, purchaseReceipts, stockMovements, completedSales, operatingExpenses] = await Promise.all([
@@ -449,15 +510,19 @@ export const localFirstStore = {
       listRecords("purchaseReceipts", workspace.id), listRecords("stockMovements", workspace.id),
       listRecords("completedSales", workspace.id), listRecords("operatingExpenses", workspace.id),
     ]);
+    const currency = workspace.currency || "BDT";
+    const withCurrency = records => records.map(record => ({ ...record, currency: record.currency || currency }));
     return {
-      schemaVersion: 3,
+      schemaVersion: 4,
       exportedAt: new Date().toISOString(),
-      workspace: { ...workspace },
-      data: { invoices, products, customers, purchaseReceipts, stockMovements, completedSales, operatingExpenses },
+      workspace: { ...workspace, currency },
+      data: { invoices: withCurrency(invoices), products: withCurrency(products), customers: withCurrency(customers), purchaseReceipts: withCurrency(purchaseReceipts), stockMovements: withCurrency(stockMovements), completedSales: withCurrency(completedSales), operatingExpenses: withCurrency(operatingExpenses) },
     };
   },
   async restoreBackup(backup, activeWorkspace, mode = "merge") {
     validateLocalBackup(backup);
+    const backupCurrency = backup.schemaVersion >= 4 ? backup.workspace.currency : "BDT";
+    if ((activeWorkspace?.currency || "BDT") !== backupCurrency) throw new Error("BACKUP_CURRENCY_MISMATCH");
 
     if (typeof activeWorkspace?.id !== "string" ||
         !activeWorkspace.id.trim() ||
@@ -533,6 +598,7 @@ export const localFirstStore = {
         const existingWorkspace = await requestResult(
           workspaceStore.get(activeWorkspace.id)
         );
+        if (existingWorkspace && (existingWorkspace.currency || "BDT") !== backupCurrency) throw new Error("BACKUP_CURRENCY_MISMATCH");
 
         if (mode === "replace" ||
             shouldApplyBackupRecord(
@@ -541,7 +607,8 @@ export const localFirstStore = {
             )) {
           workspaceStore.put({
             ...backup.workspace,
-            id: activeWorkspace.id
+            id: activeWorkspace.id,
+            currency: backupCurrency
           });
         }
 
@@ -570,6 +637,7 @@ export const localFirstStore = {
               if (immutableEvent && existing && JSON.stringify(canonicalRecord(existing)) !== JSON.stringify(canonicalRecord(record))) throw new Error("BACKUP_IMMUTABLE_RECORD_CONFLICT");
               store.put({
                 ...record,
+                currency: record.currency || backupCurrency,
                 workspace_id: activeWorkspace.id,
                 updated_at: record.updated_at ||
                   new Date().toISOString()
