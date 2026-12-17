@@ -2,7 +2,7 @@
 
 # DokanTools
 
-### Mobile-first shop operations for small retailers in Bangladesh
+### Mobile-first shop operations for independent retailers
 
 DokanTools is a Supabase-backed pilot for managing shop inventory, sales memos, customer balances, and an optional public shop page.
 
