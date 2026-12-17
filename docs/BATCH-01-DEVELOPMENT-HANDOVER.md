@@ -183,3 +183,47 @@ Verify remote commit identity after each push.
 
 Do not rely exclusively on local files or chat memory.
 Do not treat preservation as release authorization.
+
+## QA Revision 3 checkpoint - 2026-12-17
+
+Task: DT-B01-QA-R3
+
+PM/PO-approved task baseline:
+f0eeb6732191ac7a20a1a84b8c361e36cd8aa2e7
+
+Engineering verification:
+- Targeted unit tests: 17/17 PASS.
+- IndexedDB readiness: 5/5 PASS.
+- Runtime regression R3: 13/13 PASS.
+- Consolidated latest checks: 35/35 PASS.
+- Repository-packaged QA server runtime verified.
+- Forced transaction rollback verified in merge and replace.
+- Persisted workspace profiles and all record stores preserved.
+- Foreign workspace preserved.
+- Successful retry verified.
+
+Reusable QA:
+qa/local-first-backup/rollback-v3.html
+
+Baseline disposition:
+qa/local-first-backup/BASELINE-QA-R3.md
+
+Runtime evidence:
+qa/local-first-backup/EVIDENCE-QA-R3.md
+
+Reproduce:
+node qa/local-first-backup/server.cjs
+
+Use the displayed Rollback R3 URL.
+
+Application source unchanged.
+
+Outstanding:
+- Historical backup compatibility.
+- Independent QA review.
+- Full exact-head CI acceptance.
+- Hosted preview acceptance.
+- Batch 02 scope approval.
+
+Engineering regression passed.
+Final release acceptance NOT GRANTED.
