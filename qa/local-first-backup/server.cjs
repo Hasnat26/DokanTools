@@ -14,6 +14,10 @@ const files = {
         "../../src/lib/local-first-invoice.mjs",
     "/local-inventory-domain.mjs":
         "../../src/lib/local-inventory-domain.mjs",
+    "/invoice-issuance-guard.mjs":
+        "../../src/lib/invoice-issuance-guard.mjs",
+    "/inventory-v2-runtime.html":
+        "inventory-v2-runtime.html",
     "/historical-backup-fixtures.mjs":
         "../../tests/fixtures/historical-backup-fixtures.mjs"
 };
