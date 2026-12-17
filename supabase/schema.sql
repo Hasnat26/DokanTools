@@ -6,6 +6,7 @@ create table if not exists public.shops (
   user_id uuid not null references auth.users(id) on delete cascade,
   shop_name text not null,
   shop_type text not null default 'grocery' check (shop_type in ('grocery','pharmacy','food','salon','general')),
+  currency_code text not null default 'BDT' check (currency_code in ('BDT','INR','USD','EUR')),
   owner_name text,
   phone text,
   address text,
@@ -1166,3 +1167,31 @@ begin
   return query select v_entry_id,false;
 end;
 $$;
+
+-- Shop-level base currency is additive to the reliability schema above.
+create or replace function public.prevent_shop_currency_change()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.currency_code is distinct from old.currency_code then
+    raise exception 'Shop currency is locked after creation; create a new shop to use another base currency.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists shops_currency_immutable on public.shops;
+create trigger shops_currency_immutable
+before update of currency_code on public.shops
+for each row execute function public.prevent_shop_currency_change();
+
+grant insert (currency_code) on public.shops to authenticated;
+
+create or replace view public.public_shop_profiles with (security_barrier = true) as
+select id, shop_name, owner_name, phone, address, map_link, logo_url, created_at, currency_code
+from public.shops
+where is_public = true;
+
+grant select on public.public_shop_profiles to anon, authenticated;

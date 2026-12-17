@@ -2,7 +2,7 @@
 
 # DokanTools
 
-### Mobile-first shop operations for independent retailers
+### Mobile-first shop operations for small retailers
 
 DokanTools is a Supabase-backed pilot for managing shop inventory, sales memos, customer balances, and an optional public shop page.
 
@@ -22,7 +22,7 @@ DokanTools is a Supabase-backed pilot for managing shop inventory, sales memos, 
 
 ## Overview
 
-The current application is an online pilot built with Next.js and Supabase. Shop accounts, inventory, sales memos, and customer ledger entries use the configured Supabase project. The concepts below illustrate a possible visual direction; they do not document the current interface or add functionality to the app.
+The current application is an online pilot built with Next.js and Supabase for small retailers. Shop accounts, inventory, sales memos, and customer ledger entries use the configured Supabase project. The concepts below illustrate a possible visual direction; they do not document the current interface or add functionality to the app.
 
 ## Current capabilities
 
@@ -37,7 +37,8 @@ The current application is an online pilot built with Next.js and Supabase. Shop
 |---|---|
 | **Available in the pilot** | Supabase-backed catalog and stock management, stock adjustments, sale memos, customer due/payment entries, memo PDF generation, and owner-controlled public shop pages. |
 | **Limited** | The app needs a configured Supabase service for account and transaction workflows. Pending memo recovery supports retrying an uncertain operation; it is not a complete offline transaction queue. |
-| **Not included** | Multi-currency accounting or currency conversion. The current UI formats amounts in Bangladeshi taka. A memo PDF is a sales memo, not proof of formal invoice issuance. |
+| **Available with limits** | Each shop selects BDT (Bangladeshi taka), INR (Indian rupee), USD (US dollar), or EUR (euro) when it is created. Amounts show the ISO currency code and use two decimal places. Existing shops remain BDT. Currency is locked after shop creation; no conversion is performed. |
+| **Not included** | Purchase receipt costing, expense tracking, profit reporting, and formal invoice issuance are not available in the current application. A memo PDF is a sales memo, not an issued invoice. |
 | **Not included in this pilot** | Complete offline transaction sync, multi-branch workflows, OCR bill capture, automatic purchase orders, payment gateway integrations, and automated messaging integrations. |
 
 Treat this as a pilot, not a production-ready accounting or tax system. Apply database changes to a staging project and complete authenticated, privacy, and recovery checks before using real business records. The public page is opt-in; owners should review the information they publish.
@@ -104,6 +105,8 @@ npm run build
 ```
 
 The SQL verification command checks source definitions; it is not a live database test. The performance script measures local helper calculations, not Supabase or PostgreSQL load. Validate database behavior against staging before a pilot.
+
+The currency migration adds a BDT base currency to existing shops without changing any stored amounts. Apply `supabase/migrations/20261218_shop_base_currency.sql` before using currency selection on an existing installation.
 
 ## Roadmap
 

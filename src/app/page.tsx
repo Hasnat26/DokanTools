@@ -12,14 +12,14 @@ export default function Home() {
   return <div>
     <section className="bg-gradient-to-b from-brand-50 to-slate-50">
       <div className="container-page grid gap-10 py-16 md:grid-cols-2 md:items-center md:py-24">
-        <div><span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-brand-700 shadow-sm">বাংলাদেশের ছোট দোকানের জন্য</span>
+        <div><span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-brand-700 shadow-sm">ক্ষুদ্র খুচরা বিক্রেতাদের জন্য</span>
           <h1 className="mt-5 text-4xl font-black leading-tight md:text-5xl">দোকানের হিসাব এখন <span className="text-brand-700">এক জায়গায়</span></h1>
           <p className="mt-5 max-w-xl text-lg leading-8 text-slate-600">বাকি খাতা, মেমো, স্টক অ্যালার্ট ও দোকানের QR পেজ—মোবাইল থেকেই সহজে ব্যবহার করুন।</p>
           <div className="mt-7 flex flex-wrap gap-3"><Link className="btn-primary" href="/signup">ফ্রি শুরু করুন</Link><Link className="btn-secondary" href="/#features">ফিচার দেখুন</Link></div>
           <p className="mt-4 text-sm text-slate-500">স্বল্প খরচে শুরু · পাইলট সংস্করণ · মূল্য ও ব্যবহারসীমা যাচাইাধীন</p>
         </div>
         <div className="card"><div className="flex items-center justify-between"><div><p className="muted">আজকের দোকান</p><h2 className="text-2xl font-bold">আমার দোকান</h2></div><div className="rounded-xl bg-brand-50 p-3 text-3xl">▦</div></div>
-          <div className="mt-6 grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-50 p-4"><p className="muted">মোট বাকি</p><p className="mt-1 text-2xl font-bold">৳ ৮,৪৫০</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="muted">কম স্টক</p><p className="mt-1 text-2xl font-bold">৩ পণ্য</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="muted">আজকের মেমো</p><p className="mt-1 text-2xl font-bold">১২</p></div><div className="rounded-xl bg-brand-50 p-4"><p className="muted">দোকানের QR</p><p className="mt-1 font-bold text-brand-700">Ready to share</p></div></div>
+          <p className="muted mt-4">Illustrative dashboard figures · BDT sample</p><div className="mt-2 grid grid-cols-2 gap-3"><div className="rounded-xl bg-slate-50 p-4"><p className="muted">মোট বাকি</p><p className="mt-1 text-2xl font-bold">BDT 8,450</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="muted">কম স্টক</p><p className="mt-1 text-2xl font-bold">৩ পণ্য</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="muted">আজকের মেমো</p><p className="mt-1 text-2xl font-bold">১২</p></div><div className="rounded-xl bg-brand-50 p-4"><p className="muted">দোকানের QR</p><p className="mt-1 font-bold text-brand-700">Ready to share</p></div></div>
           <p className="mt-4 text-xs text-slate-400">ডেমো ভিজ্যুয়াল — বাস্তব ডেটা নয়</p>
         </div>
       </div>
