@@ -1,38 +1,38 @@
 export type ProductPreset = { name: string; unit: string; purchase_price?: number; sale_price?: number };
 
 export const SHOP_TYPES = [
-  { value: "grocery", label: "মুদির দোকান" },
-  { value: "pharmacy", label: "ফার্মেসি" },
-  { value: "food", label: "খাবারের দোকান / রেস্টুরেন্ট" },
-  { value: "salon", label: "সেলুন" },
-  { value: "general", label: "অন্যান্য দোকান" }
+  { value: "grocery", label: "Grocery shop" },
+  { value: "pharmacy", label: "Pharmacy" },
+  { value: "food", label: "Food shop / restaurant" },
+  { value: "salon", label: "Salon" },
+  { value: "general", label: "Other shop" }
 ] as const;
 
 export const PRODUCT_PRESETS: Record<string, ProductPreset[]> = {
   grocery: [
-    { name: "চাল", unit: "কেজি" }, { name: "আটা", unit: "কেজি" }, { name: "ডাল", unit: "কেজি" },
-    { name: "আলু", unit: "কেজি" }, { name: "পেঁয়াজ", unit: "কেজি" }, { name: "সয়াবিন তেল", unit: "লিটার" },
-    { name: "লবণ", unit: "প্যাকেট" }, { name: "চিনি", unit: "কেজি" }, { name: "ডিম", unit: "পিস" },
-    { name: "সাবান", unit: "পিস" }, { name: "শ্যাম্পু", unit: "প্যাকেট" }, { name: "বিস্কুট", unit: "প্যাকেট" },
-    { name: "ম্যাচ", unit: "বক্স" }, { name: "দুধ", unit: "লিটার" }, { name: "মরিচ", unit: "কেজি" }
+    { name: "Rice", unit: "kg" }, { name: "Flour", unit: "kg" }, { name: "Lentils", unit: "kg" },
+    { name: "Potato", unit: "kg" }, { name: "Onion", unit: "kg" }, { name: "Soybean oil", unit: "liter" },
+    { name: "Salt", unit: "pack" }, { name: "Sugar", unit: "kg" }, { name: "Egg", unit: "piece" },
+    { name: "Soap", unit: "piece" }, { name: "Shampoo", unit: "pack" }, { name: "Biscuits", unit: "pack" },
+    { name: "Matches", unit: "box" }, { name: "Milk", unit: "liter" }, { name: "Chili", unit: "kg" }
   ],
   pharmacy: [
-    { name: "প্যারাসিটামল", unit: "স্ট্রিপ" }, { name: "ওআরএস", unit: "প্যাকেট" }, { name: "অ্যান্টাসিড", unit: "স্ট্রিপ" },
-    { name: "কাশির সিরাপ", unit: "বোতল" }, { name: "ভিটামিন ট্যাবলেট", unit: "স্ট্রিপ" }, { name: "ব্যান্ডেজ", unit: "পিস" },
-    { name: "মাস্ক", unit: "পিস" }, { name: "হ্যান্ড স্যানিটাইজার", unit: "বোতল" }, { name: "থার্মোমিটার", unit: "পিস" },
-    { name: "কটন", unit: "প্যাকেট" }, { name: "আই ড্রপ", unit: "বোতল" }, { name: "সিরিঞ্জ", unit: "পিস" }
+    { name: "Paracetamol", unit: "strip" }, { name: "ORS", unit: "pack" }, { name: "Antacid", unit: "strip" },
+    { name: "Cough syrup", unit: "bottle" }, { name: "Vitamin tablets", unit: "strip" }, { name: "Bandage", unit: "piece" },
+    { name: "Face mask", unit: "piece" }, { name: "Hand sanitizer", unit: "bottle" }, { name: "Thermometer", unit: "piece" },
+    { name: "Cotton", unit: "pack" }, { name: "Eye drops", unit: "bottle" }, { name: "Syringe", unit: "piece" }
   ],
   food: [
-    { name: "সাদা ভাত", unit: "প্লেট" }, { name: "খিচুড়ি", unit: "প্লেট" }, { name: "ডাল", unit: "বাটি" },
-    { name: "মুরগির মাংস", unit: "পিস" }, { name: "গরুর মাংস", unit: "প্লেট" }, { name: "পরোটা", unit: "পিস" },
-    { name: "সিঙ্গারা", unit: "পিস" }, { name: "সমুচা", unit: "পিস" }, { name: "চা", unit: "কাপ" },
-    { name: "কফি", unit: "কাপ" }, { name: "পানি", unit: "বোতল" }, { name: "কোমল পানীয়", unit: "বোতল" }
+    { name: "Steamed rice", unit: "plate" }, { name: "Khichuri", unit: "plate" }, { name: "Lentils", unit: "bowl" },
+    { name: "Chicken", unit: "piece" }, { name: "Beef", unit: "plate" }, { name: "Paratha", unit: "piece" },
+    { name: "Singara", unit: "piece" }, { name: "Samosa", unit: "piece" }, { name: "Tea", unit: "cup" },
+    { name: "Coffee", unit: "cup" }, { name: "Water", unit: "bottle" }, { name: "Soft drink", unit: "bottle" }
   ],
   salon: [
-    { name: "চুল কাটা", unit: "সেবা" }, { name: "দাড়ি ট্রিম", unit: "সেবা" }, { name: "শ্যাম্পু", unit: "সেবা" },
-    { name: "ফেসিয়াল", unit: "সেবা" }, { name: "হেয়ার কালার", unit: "সেবা" }, { name: "হেয়ার জেল", unit: "পিস" }
+    { name: "Haircut", unit: "service" }, { name: "Beard trim", unit: "service" }, { name: "Shampoo", unit: "service" },
+    { name: "Facial", unit: "service" }, { name: "Hair coloring", unit: "service" }, { name: "Hair gel", unit: "piece" }
   ],
   general: [
-    { name: "পণ্য ১", unit: "পিস" }, { name: "পণ্য ২", unit: "পিস" }, { name: "পণ্য ৩", unit: "পিস" }
+    { name: "Product 1", unit: "piece" }, { name: "Product 2", unit: "piece" }, { name: "Product 3", unit: "piece" }
   ]
 };

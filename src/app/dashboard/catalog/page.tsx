@@ -78,7 +78,7 @@ export default function ProductCataloguePage() {
     const name = categoryName.trim();
     if (!name) return;
     if (categories.some(category => normalizeProductName(category.name) === normalizeProductName(name))) {
-      setError("এই ক্যাটাগরি আগে থেকেই আছে।");
+      setError("This category already exists.");
       return;
     }
     setBusy(true); setError("");
@@ -93,12 +93,12 @@ export default function ProductCataloguePage() {
 
   async function renameCategory(category: Category) {
     if (!shop || busy) return;
-    const proposed = window.prompt("ক্যাটাগরির নতুন নাম লিখুন:", category.name);
+    const proposed = window.prompt("Enter the new category name:", category.name);
     if (proposed === null) return;
     const name = proposed.trim();
     if (!name || name === category.name) return;
     if (categories.some(item => item.id !== category.id && normalizeProductName(item.name) === normalizeProductName(name))) {
-      setError("এই নামে আরেকটি ক্যাটাগরি আছে।");
+      setError("Another category already has this name.");
       return;
     }
     setBusy(true); setError("");
@@ -110,7 +110,7 @@ export default function ProductCataloguePage() {
   }
 
   async function deleteCategory(category: Category) {
-    if (!shop || busy || !window.confirm(`“${category.name}” ক্যাটাগরি মুছবেন? যুক্ত পণ্যগুলো Uncategorized হবে।`)) return;
+    if (!shop || busy || !window.confirm(`Delete category “${category.name}”? Its products will become uncategorized.`)) return;
     setBusy(true); setError("");
     const { error: deleteError } = await supabase.from("item_categories")
       .delete().eq("id", category.id).eq("shop_id", shop.id);
@@ -127,11 +127,11 @@ export default function ProductCataloguePage() {
     const purchase = Number(purchasePrice);
     const sale = Number(salePrice);
     if (!name || !unit || !Number.isFinite(purchase) || purchase < 0 || !Number.isFinite(sale) || sale < 0) {
-      setError("পণ্যের নাম, ইউনিট ও মূল্য যাচাই করুন।");
+      setError("Check the product name, unit, and price.");
       return;
     }
     if (products.some(item => normalizeProductName(item.name) === normalizeProductName(name))) {
-      setError("এই নামে পণ্য ইতিমধ্যে আছে।");
+      setError("A product with this name already exists.");
       return;
     }
     setBusy(true); setError("");
@@ -161,11 +161,11 @@ export default function ProductCataloguePage() {
     if (!product.name.trim() || !product.unit.trim() ||
         !Number.isFinite(Number(product.purchase_price)) || Number(product.purchase_price) < 0 ||
         !Number.isFinite(Number(product.sale_price)) || Number(product.sale_price) < 0) {
-      setError("পণ্যের নাম, ইউনিট ও মূল্য যাচাই করুন।");
+      setError("Check the product name, unit, and price.");
       return;
     }
     if (products.some(item => item.id !== product.id && normalizeProductName(item.name) === normalizeProductName(product.name))) {
-      setError("এই নামে আরেকটি ক্যাটালগ পণ্য আছে।");
+      setError("Another catalogue product has this name.");
       return;
     }
     const patch = {
@@ -187,10 +187,10 @@ export default function ProductCataloguePage() {
     if (!stockReady) { setError("Inventory linkage could not be verified; deletion is blocked until stock data loads."); return; }
     const baseline = catalogSaved[product.id];
     if (inventoryLinkedProductDeletionBlocked(stockItems, baseline?.name, product.name)) {
-      setError("এই পণ্যটি স্টকের সঙ্গে যুক্ত। স্টক-যুক্ত পণ্য ক্যাটালগ থেকে মুছবেন না; আগে সংযোগ যাচাই করুন।");
+      setError("This product is linked to inventory. Do not delete it from the catalogue; verify the link first.");
       return;
     }
-    if (!window.confirm(`“${product.name}” ক্যাটালগ থেকে মুছে ফেলবেন? এই কাজটি ফেরানো যাবে না।`)) return;
+    if (!window.confirm(`Delete “${product.name}” from the catalogue? This action cannot be undone.`)) return;
     setBusy(true); setError("");
     const { error: deleteError } = await supabase.from("item_catalog")
       .delete().eq("id", product.id).eq("shop_id", shop.id);
@@ -220,7 +220,7 @@ export default function ProductCataloguePage() {
     const existing = new Set(products.map(product => normalizeProductName(product.name)));
     const presets = (PRODUCT_PRESETS[shop.shop_type] || PRODUCT_PRESETS.general)
       .filter(product => !existing.has(normalizeProductName(product.name)));
-    if (!presets.length) { setError("সব ডিফল্ট পণ্য ইতিমধ্যে তালিকায় আছে।"); return; }
+    if (!presets.length) { setError("All default products are already listed."); return; }
     setBusy(true); setError("");
     const { error: insertError } = await supabase.from("item_catalog").insert(presets.map((product, index) => ({
       shop_id: shop.id, name: product.name, unit: product.unit, purchase_price: 0,
@@ -231,24 +231,24 @@ export default function ProductCataloguePage() {
     await load();
   }
 
-  if (loading) return <main className="container-page py-8">লোড হচ্ছে…</main>;
+  if (loading) return <main className="container-page py-8">Loading…</main>;
 
   return (
     <main className="container-page py-8">
-      <Link href="/dashboard" className="text-sm font-semibold text-brand-700">← ড্যাশবোর্ড</Link>
-      <h1 className="mt-3 text-3xl font-extrabold">পণ্য ও ক্যাটাগরি</h1>
-      <p className="muted mt-2">Draft Memo-এর জন্য দোকানের পণ্য, ইউনিট ও মূল্য পরিচালনা করুন।</p>
+      <Link href="/dashboard" className="text-sm font-semibold text-brand-700">← Dashboard</Link>
+      <h1 className="mt-3 text-3xl font-extrabold">Products and categories</h1>
+      <p className="muted mt-2">Manage shop products, units, and prices for Draft Memo.</p>
 
       {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
       {categoryFeatureAvailable && (
-        <section className="mt-6 card" aria-label="ক্যাটাগরি ব্যবস্থাপনা">
-          <h2 className="text-lg font-bold">ক্যাটাগরি ব্যবস্থাপনা</h2>
+        <section className="mt-6 card" aria-label="Category management">
+          <h2 className="text-lg font-bold">Category management</h2>
           <form onSubmit={createCategory} className="mt-3 flex flex-wrap gap-2">
             <input className="field min-w-[180px] flex-1" value={categoryName}
               onChange={event => setCategoryName(event.target.value)}
-              placeholder="নতুন ক্যাটাগরির নাম" aria-label="নতুন ক্যাটাগরির নাম" required />
-            <button className="btn-primary" disabled={busy}>ক্যাটাগরি যোগ করুন</button>
+              placeholder="New category name" aria-label="New category name" required />
+            <button className="btn-primary" disabled={busy}>Add category</button>
           </form>
           <div className="mt-3 flex flex-wrap gap-2">
             {categories.map(category => (
@@ -267,73 +267,73 @@ export default function ProductCataloguePage() {
       <section className="mt-6 card">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold">পণ্য ক্যাটালগ</h2>
-            <p className="muted mt-1">এখানে সংরক্ষিত পণ্য Draft Memo-তে নির্বাচন করা যাবে।</p>
+            <h2 className="text-xl font-bold">Product catalogue</h2>
+            <p className="muted mt-1">Saved products can be selected in Draft Memo.</p>
           </div>
-          <button type="button" className="btn-secondary" onClick={addPresets} disabled={busy}>ডিফল্ট পণ্য যোগ করুন</button>
+          <button type="button" className="btn-secondary" onClick={addPresets} disabled={busy}>Add default products</button>
         </div>
 
-        <form onSubmit={createProduct} aria-label="পণ্য তৈরি" className="mt-4 grid gap-3 rounded-xl border border-dashed p-3 sm:grid-cols-5">
-          <label className="text-xs text-slate-500 sm:col-span-2">নতুন পণ্যের নাম
+        <form onSubmit={createProduct} aria-label="Create product" className="mt-4 grid gap-3 rounded-xl border border-dashed p-3 sm:grid-cols-5">
+          <label className="text-xs text-slate-500 sm:col-span-2">New product name
             <input className="field mt-1" required value={productName}
               onChange={event => setProductName(event.target.value)} />
           </label>
-          {categoryFeatureAvailable && <label className="text-xs text-slate-500">ক্যাটাগরি
-            <select className="field mt-1" aria-label="ক্যাটাগরি" value={productCategory}
+          {categoryFeatureAvailable && <label className="text-xs text-slate-500">Category
+            <select className="field mt-1" aria-label="Category" value={productCategory}
               onChange={event => setProductCategory(event.target.value)}>
-              <option value="">ক্যাটাগরি নেই</option>
+              <option value="">No category</option>
               {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
             </select>
           </label>}
-          <label className="text-xs text-slate-500">ইউনিট
+          <label className="text-xs text-slate-500">Unit
             <input className="field mt-1" required value={productUnit} onChange={event => setProductUnit(event.target.value)} />
           </label>
-          <label className="text-xs text-slate-500">ক্রয়মূল্য
+          <label className="text-xs text-slate-500">Purchase price
             <input className="field mt-1" type="number" min="0" step="0.01" value={purchasePrice}
               onChange={event => setPurchasePrice(event.target.value)} />
           </label>
-          <label className="text-xs text-slate-500">বিক্রয়মূল্য
+          <label className="text-xs text-slate-500">Sale price
             <input className="field mt-1" type="number" min="0" step="0.01" value={salePrice}
               onChange={event => setSalePrice(event.target.value)} />
           </label>
-          <button className="btn-primary sm:col-span-5" disabled={busy}>Catalogue-এ পণ্য যোগ করুন (Stock ছাড়া)</button>
+          <button className="btn-primary sm:col-span-5" disabled={busy}>Add product to catalogue (without stock)</button>
         </form>
 
         <div className="mt-4 space-y-3">
           {products.map((product, index) => (
             <div key={product.id} className="grid gap-2 rounded-xl border p-3 sm:grid-cols-12 sm:items-end">
-              <label className="text-xs text-slate-500 sm:col-span-3">পণ্যের নাম
-                <input className="field mt-1" aria-label="পণ্যের নাম" value={product.name}
+              <label className="text-xs text-slate-500 sm:col-span-3">Product name
+                <input className="field mt-1" aria-label="Product name" value={product.name}
                   onChange={event => setProducts(items => items.map(item => item.id === product.id ? { ...item, name: event.target.value } : item))} />
               </label>
-              <label className="text-xs text-slate-500 sm:col-span-2">ইউনিট
-                <input className="field mt-1" aria-label="ইউনিট" value={product.unit}
+              <label className="text-xs text-slate-500 sm:col-span-2">Unit
+                <input className="field mt-1" aria-label="Unit" value={product.unit}
                   onChange={event => setProducts(items => items.map(item => item.id === product.id ? { ...item, unit: event.target.value } : item))} />
               </label>
-              {categoryFeatureAvailable && <label className="text-xs text-slate-500 sm:col-span-2">ক্যাটাগরি
-                <select className="field mt-1" aria-label="ক্যাটাগরি" value={product.category_id || ""}
+              {categoryFeatureAvailable && <label className="text-xs text-slate-500 sm:col-span-2">Category
+                <select className="field mt-1" aria-label="Category" value={product.category_id || ""}
                   onChange={event => setProducts(items => items.map(item => item.id === product.id ? { ...item, category_id: event.target.value || null } : item))}>
-                  <option value="">ক্যাটাগরি নেই</option>
+                  <option value="">No category</option>
                   {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
                 </select>
               </label>}
-              <label className="text-xs text-slate-500 sm:col-span-2">ক্রয়মূল্য
-                <input className="field mt-1" aria-label="ক্রয়মূল্য" type="number" min="0" step="0.01"
+              <label className="text-xs text-slate-500 sm:col-span-2">Purchase price
+                <input className="field mt-1" aria-label="Purchase price" type="number" min="0" step="0.01"
                   value={product.purchase_price} onChange={event => setProducts(items => items.map(item => item.id === product.id ? { ...item, purchase_price: Number(event.target.value) } : item))} />
               </label>
-              <label className="text-xs text-slate-500 sm:col-span-2">বিক্রয়মূল্য
-                <input className="field mt-1" aria-label="বিক্রয়মূল্য" type="number" min="0" step="0.01"
+              <label className="text-xs text-slate-500 sm:col-span-2">Sale price
+                <input className="field mt-1" aria-label="Sale price" type="number" min="0" step="0.01"
                   value={product.sale_price} onChange={event => setProducts(items => items.map(item => item.id === product.id ? { ...item, sale_price: Number(event.target.value) } : item))} />
               </label>
               <div className="flex gap-1 sm:col-span-3">
-                <button type="button" className="btn-secondary px-3" title="উপরে" onClick={() => moveProduct(index, -1)}>↑</button>
-                <button type="button" className="btn-secondary px-3" title="নিচে" onClick={() => moveProduct(index, 1)}>↓</button>
-                <button type="button" className="btn-primary px-3" onClick={() => saveProduct(product)} disabled={busy}>সেভ</button>
-                <button type="button" className="btn-secondary px-3" onClick={() => deleteProduct(product)} disabled={busy}>মুছুন</button>
+                <button type="button" className="btn-secondary px-3" title="Move up" onClick={() => moveProduct(index, -1)}>↑</button>
+                <button type="button" className="btn-secondary px-3" title="Move down" onClick={() => moveProduct(index, 1)}>↓</button>
+                <button type="button" className="btn-primary px-3" onClick={() => saveProduct(product)} disabled={busy}>Save</button>
+                <button type="button" className="btn-secondary px-3" onClick={() => deleteProduct(product)} disabled={busy}>Delete</button>
               </div>
             </div>
           ))}
-          {products.length === 0 && <p className="muted py-8 text-center">এখনও কোনো পণ্য যোগ করা হয়নি।</p>}
+          {products.length === 0 && <p className="muted py-8 text-center">No products have been added yet.</p>}
         </div>
       </section>
     </main>

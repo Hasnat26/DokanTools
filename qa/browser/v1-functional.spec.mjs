@@ -262,7 +262,7 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
   test.setTimeout(180000);
   const diagnostics = [];
   const categoryRegion = page.getByRole("region", {
-    name: "ক্যাটাগরি ব্যবস্থাপনা",
+    name: "Category management",
   });
   page.on("console", (message) => {
     if (message.type() === "error")
@@ -287,35 +287,35 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
       await page.goto(new URL("/login", baseURL).toString());
       await page.locator('input[type="email"]').fill(email);
       await page.locator('input[type="password"]').fill(password);
-      await page.getByRole("button", { name: "লগইন" }).click();
+      await page.getByRole("button", { name: "Log in" }).click();
       await expect(page).toHaveURL(/\/dashboard(?:$|[/?#])/);
       await expect(
-        page.getByRole("heading", { name: "আপনার দোকান তৈরি করুন" }),
+        page.getByRole("heading", { name: "Create your shop" }),
       ).toBeVisible();
     });
     await test.step("2. Shop Profile create/edit/reload, logo lifecycle, Maps validation and QR authorization", async () => {
-      await page.getByLabel("দোকানের নাম *").fill(shopName);
-      await page.getByLabel("মালিকের নাম").fill("Synthetic QA Owner");
-      await page.getByLabel("দোকানের ফোন").fill("01000000000");
+      await page.getByLabel("Shop name *").fill(shopName);
+      await page.getByLabel("Owner name").fill("Synthetic QA Owner");
+      await page.getByLabel("Shop phone").fill("01000000000");
       await page
-        .getByLabel("ঠিকানা")
+        .getByLabel("Address")
         .fill(
           "Shop 7, Ground Floor, Road 12, Block C, Gulshan-1, Dhaka 1212, Bangladesh",
         );
-      const mapInput = page.getByLabel("Google Maps লিংক");
+      const mapInput = page.getByLabel("Google Maps link");
       await mapInput.fill("https://maps.example.invalid/shop");
-      await page.getByRole("button", { name: "দোকান তৈরি করুন" }).click();
+      await page.getByRole("button", { name: "Create shop" }).click();
       await expect(
         page.getByText("Enter a valid Google Maps URL.", { exact: true }),
       ).toBeVisible();
       await mapInput.fill(mapUrl);
-      await page.getByRole("button", { name: "দোকান তৈরি করুন" }).click();
+      await page.getByRole("button", { name: "Create shop" }).click();
       await expect(page.getByRole("heading", { name: shopName })).toBeVisible();
       shopPublicPath = await page
         .locator('a[href^="/shop/?shopId="]')
         .first()
         .getAttribute("href");
-      await page.getByRole("button", { name: "তথ্য সম্পাদনা" }).click();
+      await page.getByRole("button", { name: "Edit information" }).click();
       await expect(page.getByTestId("shop-logo-preview")).toHaveAttribute(
         "src",
         /^data:image\/svg\+xml/,
@@ -347,8 +347,8 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
         "src",
         /^data:image\/svg\+xml/,
       );
-      await page.getByLabel("মালিকের নাম").fill("Synthetic QA Owner Edited");
-      await page.getByRole("button", { name: "পরিবর্তন সংরক্ষণ" }).click();
+      await page.getByLabel("Owner name").fill("Synthetic QA Owner Edited");
+      await page.getByRole("button", { name: "Save changes" }).click();
       await expect(page.getByText("Synthetic QA Owner Edited")).toBeVisible();
       await page.reload();
       await expect(page.getByRole("heading", { name: shopName })).toBeVisible();
@@ -358,8 +358,8 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
         /^data:image\/svg\+xml/,
       );
       await page.goto(new URL("/dashboard", baseURL).toString());
-      await page.getByRole("button", { name: "তথ্য সম্পাদনা" }).click();
-      await expect(page.getByLabel("Google Maps লিংক")).toHaveValue(mapUrl);
+      await page.getByRole("button", { name: "Edit information" }).click();
+      await expect(page.getByLabel("Google Maps link")).toHaveValue(mapUrl);
       await expect(page.getByTestId("shop-logo-preview")).toHaveAttribute(
         "src",
         /^data:image\/svg\+xml/,
@@ -369,21 +369,21 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
         mimeType: "image/png",
         buffer: await pngBuffer(page, "#333333"),
       });
-      await page.getByRole("button", { name: "পরিবর্তন সংরক্ষণ" }).click();
+      await page.getByRole("button", { name: "Save changes" }).click();
       await page.reload();
       await expect(page.getByRole("heading", { name: shopName })).toBeVisible();
-      await page.getByRole("button", { name: "তথ্য সম্পাদনা" }).click();
-      await expect(page.getByLabel("Google Maps লিংক")).toHaveValue(mapUrl);
+      await page.getByRole("button", { name: "Edit information" }).click();
+      await expect(page.getByLabel("Google Maps link")).toHaveValue(mapUrl);
       await expect(page.getByTestId("shop-logo-preview")).toHaveAttribute(
         "src",
         /^data:image\/png;base64,/,
       );
-      await page.getByRole("button", { name: "বাতিল" }).click();
-      await page.getByRole("button", { name: "তথ্য সম্পাদনা" }).click();
-      await page.getByLabel("Google Maps লিংক").fill("");
-      await page.getByRole("button", { name: "পরিবর্তন সংরক্ষণ" }).click();
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Edit information" }).click();
+      await page.getByLabel("Google Maps link").fill("");
+      await page.getByRole("button", { name: "Save changes" }).click();
       await page
-        .getByRole("button", { name: "পাবলিক পেজ প্রকাশ করুন" })
+        .getByRole("button", { name: "Publish public page" })
         .click();
       await page.goto(new URL("/dashboard/draft-memo", baseURL).toString());
       await expect(page.getByTestId("shop-bill-qr")).toBeAttached();
@@ -394,23 +394,23 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
       expect(shopPublicPath).toBeTruthy();
       expect(publicPayload).toBe(new URL(shopPublicPath, baseURL).toString());
       await page.goto(new URL("/dashboard", baseURL).toString());
-      await page.getByRole("button", { name: "পাবলিক পেজ বন্ধ করুন" }).click();
+      await page.getByRole("button", { name: "Unpublish public page" }).click();
       await page.goto(new URL("/dashboard/draft-memo", baseURL).toString());
       await expect(page.getByTestId("shop-bill-qr")).toHaveCount(0);
       await page.goto(new URL("/dashboard", baseURL).toString());
-      await page.getByRole("button", { name: "তথ্য সম্পাদনা" }).click();
-      await page.getByLabel("Google Maps লিংক").fill(mapUrl);
-      await page.getByRole("button", { name: "পরিবর্তন সংরক্ষণ" }).click();
+      await page.getByRole("button", { name: "Edit information" }).click();
+      await page.getByLabel("Google Maps link").fill(mapUrl);
+      await page.getByRole("button", { name: "Save changes" }).click();
     });
     let selectedCategoryId = "";
     await test.step("3. Category create, rename, persistence and two product CRUD/association", async () => {
       await page.goto(new URL("/dashboard/catalog", baseURL).toString());
       await expect(
-        page.getByRole("heading", { name: "পণ্য ও ক্যাটাগরি" }),
+        page.getByRole("heading", { name: "Products and categories" }),
       ).toBeVisible();
-      const categoryInput = page.getByPlaceholder("নতুন ক্যাটাগরির নাম");
+      const categoryInput = page.getByPlaceholder("New category name");
       await categoryInput.fill(categoryName);
-      await page.getByRole("button", { name: "ক্যাটাগরি যোগ করুন" }).click();
+      await page.getByRole("button", { name: "Add category" }).click();
       await expect(
         categoryRegion.getByRole("button", { name: `${categoryName} rename` }),
       ).toBeVisible();
@@ -429,38 +429,38 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
           name: `${renamedCategory} rename`,
         }),
       ).toBeVisible();
-      const form = page.getByRole("form", { name: "পণ্য তৈরি" }),
-        categorySelect = form.getByLabel("ক্যাটাগরি");
-      await form.getByLabel("নতুন পণ্যের নাম").fill("QA Product");
+      const form = page.getByRole("form", { name: "Create product" }),
+        categorySelect = form.getByLabel("Category");
+      await form.getByLabel("New product name").fill("QA Product");
       await categorySelect.selectOption({ label: renamedCategory });
       selectedCategoryId = await categorySelect.inputValue();
-      await form.getByLabel("ইউনিট").fill("pcs");
-      await form.getByLabel("ক্রয়মূল্য", { exact: true }).fill("8.00");
-      await form.getByLabel("বিক্রয়মূল্য", { exact: true }).fill("12.50");
+      await form.getByLabel("Unit").fill("pcs");
+      await form.getByLabel("Purchase price", { exact: true }).fill("8.00");
+      await form.getByLabel("Sale price", { exact: true }).fill("12.50");
       await form
         .getByRole("button", {
-          name: "Catalogue-এ পণ্য যোগ করুন (Stock ছাড়া)",
+          name: "Add product to catalogue (without stock)",
         })
         .click();
-      let inputs = page.getByLabel("পণ্যের নাম", { exact: true });
+      let inputs = page.getByLabel("Product name", { exact: true });
       await expect(inputs).toHaveCount(1);
       let row = inputs.nth(0).locator("xpath=../..");
-      await row.getByLabel("পণ্যের নাম", { exact: true }).fill(firstProduct);
-      await row.getByRole("button", { name: "সেভ" }).click();
-      await form.getByLabel("নতুন পণ্যের নাম").fill(secondProduct);
+      await row.getByLabel("Product name", { exact: true }).fill(firstProduct);
+      await row.getByRole("button", { name: "Save" }).click();
+      await form.getByLabel("New product name").fill(secondProduct);
       await categorySelect.selectOption({ label: renamedCategory });
-      await form.getByLabel("ইউনিট").fill("pcs");
-      await form.getByLabel("ক্রয়মূল্য", { exact: true }).fill("2.00");
-      await form.getByLabel("বিক্রয়মূল্য", { exact: true }).fill("4.25");
+      await form.getByLabel("Unit").fill("pcs");
+      await form.getByLabel("Purchase price", { exact: true }).fill("2.00");
+      await form.getByLabel("Sale price", { exact: true }).fill("4.25");
       await form
         .getByRole("button", {
-          name: "Catalogue-এ পণ্য যোগ করুন (Stock ছাড়া)",
+          name: "Add product to catalogue (without stock)",
         })
         .click();
-      inputs = page.getByLabel("পণ্যের নাম", { exact: true });
+      inputs = page.getByLabel("Product name", { exact: true });
       await expect(inputs).toHaveCount(2);
       row = inputs.nth(1).locator("xpath=../..");
-      await expect(row.getByLabel("ক্যাটাগরি", { exact: true })).toHaveValue(
+      await expect(row.getByLabel("Category", { exact: true })).toHaveValue(
         selectedCategoryId,
       );
       await page.reload();
@@ -469,7 +469,7 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
           name: `${renamedCategory} rename`,
         }),
       ).toBeVisible();
-      inputs = page.getByLabel("পণ্যের নাম", { exact: true });
+      inputs = page.getByLabel("Product name", { exact: true });
       await expect(inputs).toHaveCount(2);
       await expect(inputs.nth(0)).toHaveValue(firstProduct);
       await expect(inputs.nth(1)).toHaveValue(secondProduct);
@@ -477,13 +477,13 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
         inputs
           .nth(0)
           .locator("xpath=../..")
-          .getByLabel("ক্যাটাগরি", { exact: true }),
+          .getByLabel("Category", { exact: true }),
       ).toHaveValue(selectedCategoryId);
       await expect(
         inputs
           .nth(1)
           .locator("xpath=../..")
-          .getByLabel("ক্যাটাগরি", { exact: true }),
+          .getByLabel("Category", { exact: true }),
       ).toHaveValue(selectedCategoryId);
 
       await test.step("3b. Real Supabase Auth → PostgREST → RLS two-user tenant isolation", async () => {
@@ -557,25 +557,25 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
       await stockFields.nth(3).fill("12.50");
       await stockFields.nth(4).fill("1");
       await stockForm
-        .getByRole("button", { name: "পণ্য ও স্টক সেভ করুন" })
+        .getByRole("button", { name: "Save products and stock" })
         .click();
       await expect(
         page.getByText(firstProduct, { exact: false }).first(),
       ).toBeVisible();
       await page.goto(new URL("/dashboard/catalog", baseURL).toString());
-      inputs = page.getByLabel("পণ্যের নাম", { exact: true });
+      inputs = page.getByLabel("Product name", { exact: true });
       row = inputs.nth(0).locator("xpath=../..");
       await row
-        .getByLabel("পণ্যের নাম", { exact: true })
+        .getByLabel("Product name", { exact: true })
         .fill("QA Product Renamed Blocked");
-      await row.getByRole("button", { name: "সেভ" }).click();
+      await row.getByRole("button", { name: "Save" }).click();
       await expect(page.locator('p[role="alert"]')).toContainText(
         "Inventory-linked product name cannot be changed",
       );
-      await row.getByLabel("পণ্যের নাম", { exact: true }).fill(firstProduct);
-      await row.getByRole("button", { name: "মুছুন" }).click();
+      await row.getByLabel("Product name", { exact: true }).fill(firstProduct);
+      await row.getByRole("button", { name: "Delete" }).click();
       await expect(page.locator('p[role="alert"]')).toContainText(
-        "স্টকের সঙ্গে যুক্ত",
+        "linked to inventory",
       );
     });
     await test.step("4. Multi-product calculation and optional discount/tax/paid/due", async () => {
@@ -900,7 +900,7 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
       await page.getByRole("button", { name: "Delete" }).click();
       await expect(page.getByText("No drafts saved.")).toBeVisible();
       await page.goto(new URL("/dashboard/catalog", baseURL).toString());
-      let inputs = page.getByLabel("পণ্যের নাম", { exact: true });
+      let inputs = page.getByLabel("Product name", { exact: true });
       await expect(inputs).toHaveCount(2);
       page.once("dialog", (dialog) => dialog.accept());
       await categoryRegion
@@ -911,31 +911,31 @@ test("authenticated configurable multi-product bill, IndexedDB lifecycle and fre
           name: `${renamedCategory} rename`,
         }),
       ).toHaveCount(0);
-      inputs = page.getByLabel("পণ্যের নাম", { exact: true });
+      inputs = page.getByLabel("Product name", { exact: true });
       await expect(
         inputs
           .nth(0)
           .locator("xpath=../..")
-          .getByLabel("ক্যাটাগরি", { exact: true }),
+          .getByLabel("Category", { exact: true }),
       ).toHaveValue("");
       const unlinkedRow = page
-        .getByLabel("পণ্যের নাম", { exact: true })
+        .getByLabel("Product name", { exact: true })
         .nth(1)
         .locator("xpath=../..");
       page.once("dialog", (dialog) => dialog.accept());
-      await unlinkedRow.getByRole("button", { name: "মুছুন" }).click();
-      await expect(page.getByLabel("পণ্যের নাম", { exact: true })).toHaveCount(
+      await unlinkedRow.getByRole("button", { name: "Delete" }).click();
+      await expect(page.getByLabel("Product name", { exact: true })).toHaveCount(
         1,
       );
       await expect(
-        page.getByLabel("পণ্যের নাম", { exact: true }).first(),
+        page.getByLabel("Product name", { exact: true }).first(),
       ).toHaveValue(firstProduct);
     });
     await page.goto(new URL("/dashboard/stock", baseURL).toString());
     await expect(
-      page.getByRole("heading", { name: "ইনভেন্টরি ও পণ্য তালিকা" }),
+      page.getByRole("heading", { name: "Inventory and product list" }),
     ).toBeVisible();
-    await expect(page.getByText("কম স্টক: ৫ ইউনিটের কম")).toBeVisible();
+    await expect(page.getByText("Low stock: fewer than 5 units")).toBeVisible();
   } catch (error) {
     const body = await page
       .locator("body")

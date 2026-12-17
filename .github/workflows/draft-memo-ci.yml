@@ -41,7 +41,7 @@ jobs:
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
             if curl --fail --silent --show-error http://127.0.0.1:3000/ -o /tmp/dokantools-home.html; then
-              grep -q 'দোকানের হিসাব এখন' /tmp/dokantools-home.html
+              grep -q 'Shop accounting,' /tmp/dokantools-home.html
               curl --fail --silent --show-error http://127.0.0.1:3000/local-invoice/ -o /tmp/dokantools-local-invoice.html
               curl --fail --silent --show-error http://127.0.0.1:3000/manifest.webmanifest -o /tmp/dokantools-manifest.json
               npm run verify:preview -- http://127.0.0.1:3000

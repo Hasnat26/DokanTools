@@ -93,6 +93,6 @@ export function buildOwnerInvoiceShareMessage(invoice) {
     `Bill No: ${invoice.bill_number}`,
     `Date: ${safeDate}  Time: ${safeTime}`,
     `Total: ৳${formatBDTFromMinor(roundToMinor(Number(invoice.total_amount)))}`,
-    "ধন্যবাদ, আবার আসবেন!",
+    "Thank you; please visit again!",
   ].join("\n");
 }
