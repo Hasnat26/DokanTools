@@ -27,6 +27,26 @@ test("local invoice route is browser-only and keeps issuance disabled", () => {
   assert.match(guard, /INVOICE_ISSUANCE_ENABLED = false/);
 });
 
+test("local invoice action feedback is visible, live, and reports async progress", () => {
+  const page = readFileSync("src/app/local-invoice/page.tsx", "utf8");
+  assert.match(page, /role="status" className="text-sm text-green-800"/);
+  assert.match(page, /aria-live="polite" aria-atomic="true"/);
+  assert.match(page, /role="alert" aria-live="assertive" aria-atomic="true"/);
+  for (const message of [
+    "Saving shop profile…",
+    "Creating product…",
+    "Creating customer…",
+    "Saving draft to this browser…",
+    "Generating A6 PDF…",
+    "Preparing local JSON backup…",
+    "Reading and validating backup…",
+  ]) assert.ok(page.includes(message), `Missing in-progress announcement: ${message}`);
+  for (const action of ["shopProfile", "product", "customer", "draft", "pdfGeneration", "pdfDownload", "pdfShare", "backupExport", "backupImport"]) {
+    assert.ok(page.includes(`formatLocalInvoiceFailure("${action}"`), `Missing visible failure handling for ${action}`);
+  }
+  assert.match(page, /disabled=\{busy\}/);
+});
+
 test("PWA manifest and service worker are present", () => {
   assert.equal(existsSync("public/manifest.webmanifest"), true);
   assert.equal(existsSync("public/sw.js"), true);
