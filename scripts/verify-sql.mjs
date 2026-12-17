@@ -4,12 +4,18 @@ import assert from "node:assert/strict";
 const schema = fs.readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
 const migration = fs.readFileSync(new URL("../supabase/migrations/20261019_reliability_foundation.sql", import.meta.url), "utf8");
 const p0Migration = fs.readFileSync(new URL("../supabase/migrations/20261102_p0_idempotency.sql", import.meta.url), "utf8");
-const combined = `${schema}\n${migration}\n${p0Migration}`;
+const currencyMigration = fs.readFileSync(new URL("../supabase/migrations/20261218_shop_base_currency.sql", import.meta.url), "utf8");
+const combined = `${schema}\n${migration}\n${p0Migration}\n${currencyMigration}`;
 const marker = "-- DokanTools reliability foundation.";
 assert.ok(schema.includes(marker), "fresh-install schema is missing reliability foundation");
 assert.ok(schema.slice(schema.indexOf(marker)).trim().startsWith(migration.trim()), "fresh-install schema must include the original reliability migration");
 assert.ok(schema.includes("alter table public.transaction_requests add column if not exists payload_json jsonb"), "fresh-install schema missing P0 idempotency payload migration");
 assert.ok(schema.includes("IDEMPOTENCY_PAYLOAD_MISMATCH"), "fresh-install schema missing payload mismatch protection");
+assert.match(schema, /currency_code text not null default 'BDT' check \(currency_code in \('BDT','INR','USD','EUR'\)\)/i, "fresh-install schema missing supported shop currencies");
+assert.match(currencyMigration, /add column if not exists currency_code text not null default 'BDT'/i, "currency migration must default existing shops to BDT");
+assert.match(currencyMigration, /create trigger shops_currency_immutable\s+before update of currency_code on public\.shops/i, "shop currency must be immutable after creation");
+assert.match(currencyMigration, /created_at, currency_code\s+from public\.shops/i, "public shop profile must expose its currency code");
+assert.doesNotMatch(currencyMigration, /update public\.(?:memos|baki_entries|stock_items|item_catalog)/i, "currency migration must not reinterpret historical monetary values");
 
 for (const required of [
   "create table if not exists public.transaction_requests",

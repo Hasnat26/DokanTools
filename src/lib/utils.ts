@@ -1,5 +1,10 @@
-export const money = (value: number | string | null | undefined) =>
-  `৳${Number(value || 0).toLocaleString("en-BD", { maximumFractionDigits: 2 })}`;
+import { formatMoney, type CurrencyCode } from "./currency.mjs";
+
+export { SUPPORTED_CURRENCIES, currencyLabel, isCurrencyCode, normalizeCurrencyCode } from "./currency.mjs";
+export type { CurrencyCode } from "./currency.mjs";
+
+export const money = (value: number | string | null | undefined, currencyCode: CurrencyCode = "BDT") =>
+  formatMoney(value, currencyCode);
 
 export function normalizeBdPhone(phone: string) {
   const digits = phone.replace(/\D/g, "");
