@@ -1,76 +1,81 @@
 <div align="center">
-  <img src="docs/assets/dokantools-social-preview.png" alt="DokanTools — mobile-first shop management for independent retailers" width="100%" />
 
-  <h1>DokanTools</h1>
-  <p><strong>Practical shop management for independent retailers, wherever they trade.</strong></p>
-  <p>Start with private, browser-local inventory, purchase costing, expenses, and invoice drafts. Bangladesh is an initial market, not a product boundary.</p>
+# DokanTools
 
-  <p>
-    <a href="#quick-start"><img alt="Open the local workspace" src="https://img.shields.io/badge/OPEN-LOCAL_WORKSPACE-16845b?style=for-the-badge" /></a>
-    <a href="https://github.com/Hasnat26/DokanTools/issues"><img alt="Report an issue" src="https://img.shields.io/badge/REPORT-AN_ISSUE-26364a?style=for-the-badge" /></a>
-    <a href="https://github.com/Hasnat26/DokanTools/releases"><img alt="View releases" src="https://img.shields.io/badge/VIEW-RELEASES-c28b48?style=for-the-badge" /></a>
-  </p>
+### Practical, browser-based shop management for independent retailers
 
-  <p><code>Browser-local by default</code> · <code>12 workspace currencies</code> · <code>Invoice issuance OFF</code></p>
+Track products, stock, purchase costs, completed sales, and operating expenses in a workspace stored in your browser. DokanTools is built for clear day-to-day shop workflows, with invoice issuance intentionally disabled.
+
+[Open the local workspace](#quick-start) · [Explore the design concept](docs/design/DokanTools_Design_Package/DokanTools_UI_Preview.html) · [Report an issue](https://github.com/Hasnat26/DokanTools/issues)
+
+<img src="docs/design/DokanTools_Design_Package/assets/social-preview-1280x640.png" alt="DokanTools repository cover design concept" width="100%" />
+
+![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs) ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript) ![License](https://img.shields.io/badge/License-see%20LICENSE-informational)
+
 </div>
 
-## A quick look
+## At a glance
 
-These are genuine screenshots of the current local application. The sample product and draft are synthetic demo data; no real shop or customer records are shown.
+- **Browser-local workspace:** products, stock movements, purchases, sales, expenses, and drafts are stored locally in the browser using IndexedDB.
+- **Inventory costing:** record opening stock and purchase receipts, allocate direct receipt costs, and follow moving weighted-average cost.
+- **Sales and profit:** record a completed sale as a separate action that updates stock and cost of goods sold (COGS); review gross and net profit for a date range.
+- **Currency selection:** choose a supported workspace currency before financial records are created. Amounts are never automatically converted, and currency becomes locked after financial history exists.
+- **Draft documents only:** save a draft and generate an A6 PDF. Invoice issuance is **OFF**; a draft or PDF is not an issued invoice.
 
-<p align="center">
-  <img src="docs/screenshots/local-workspace-desktop.png" alt="DokanTools local workspace on desktop with synthetic Demo Notebook product and draft" width="88%" />
-  <br />
-  <em>Desktop · synthetic demo data</em>
-</p>
+> **Data stays in this browser by default.** There is no built-in cross-device sync. Export backups and store them somewhere safe.
 
-<p align="center">
-  <img src="docs/screenshots/local-workspace-mobile.png" alt="DokanTools local workspace on a mobile viewport" width="34%" />
-  <br />
-  <em>Mobile · synthetic demo data</em>
-</p>
+## Product tour
 
-## Current product scope
+The images below are **design concepts with synthetic sample data**, not screenshots of the live application. The linked HTML preview is interactive, but it is not connected to DokanTools, its browser database, accounts, or cloud services.
 
-| Status | What it means today |
-| --- | --- |
-| **Implemented · local-first** | Browser-local workspace, product catalogue, opening stock and stock-movement ledger, purchase receipts, direct inbound-cost allocation, perpetual moving weighted-average cost, markup and round-up suggestions, operating expenses, completed-sale stock/COGS posting, gross/net profit summary, local backup import/export, and A6 draft PDF generation. |
-| **Implemented · currency** | New workspaces can select BDT, INR, PKR, USD, EUR, GBP, AED, SAR, CAD, AUD, JPY, or KWD. Formatting follows ISO currency precision. Currency locks after financial history exists. No exchange rates or automatic conversion are used. |
-| **Limited** | Local data belongs to the browser profile and device. There is no cross-device synchronization or concurrent-edit service. Google Drive backup is optional and requires owner-authorized OAuth configuration. Older account-backed pages remain a separate, limited Supabase-backed experience with their existing BDT assumptions. |
-| **OFF** | Invoice issuance. A completed sale records a local sale and stock movement; it does not create or issue an invoice. |
-| **Planned / policy pending** | Cross-device sync and conflict handling, correction/reversal and returns workflows, and any future invoice-issuance capability require separate design and approval. |
+**[Open the interactive design concept](docs/design/DokanTools_Design_Package/DokanTools_UI_Preview.html)** · [Read the design package](docs/design/DokanTools_Design_Package/README.md)
 
-### Important data behavior
+| Overview | Inventory |
+|---|---|
+| ![Overview concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/01-overview.png) | ![Inventory concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/02-inventory.png) |
+| **Products** | **Purchase receipts** |
+| ![Products concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/03-products.png) | ![Purchases concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/04-purchases.png) |
+| **Sales and profit** | **Expenses** |
+| ![Sales and profit concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/05-sales-profit.png) | ![Expenses concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/06-expenses.png) |
+| **Invoice draft** | **Shop profile** |
+| ![Invoice draft concept with synthetic data; issuance is off](docs/design/DokanTools_Design_Package/assets/screenshots/07-invoice-draft.png) | ![Shop profile concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/08-shop-profile.png) |
 
-- Existing local workspaces and legacy v1/v2/v3 backups are interpreted as BDT. The v4 backup records ISO currency codes and preserves them in financial snapshots.
-- Changing currency after products with prices, invoices, purchases, stock movements, completed sales, operating expenses, or customer balances exist is blocked. Importing a backup into a differently configured currency workspace is rejected. DokanTools does not convert or relabel those amounts.
-- Saving or editing a draft and generating, downloading, or sharing its PDF do not change stock. Only the explicit **Record completed sale** action updates stock and weighted-average COGS.
-- Local data is not a substitute for a tested off-device backup. Export a backup and store it somewhere safe.
+The [Social Preview cover](docs/design/DokanTools_Design_Package/assets/social-preview-1280x640.png) is a repository presentation image. The eight screens above are the product-tour gallery; neither image type represents live application output.
+
+## What works today
+
+| Area | Current status |
+|---|---|
+| Products and inventory | **Available** in the browser-local workspace: product catalogue, opening stock, stock movement history, and on-hand quantities. |
+| Purchases and costing | **Available:** purchase receipts, direct inbound-cost allocation, and moving weighted-average landed cost. |
+| Prices | **Available:** markup and round-up suggestions; the shop owner chooses and saves the catalogue price. |
+| Sales and profit | **Available:** explicitly record completed sales, post stock and COGS, record operating expenses, and view gross/net profit summaries. |
+| Currency | **Available with limits:** workspace selection and currency-precision formatting are supported. No exchange-rate lookup or conversion is performed. Existing BDT data and older backups retain their BDT meaning. |
+| Drafts and PDF | **Available as drafts:** save/load a local draft and generate an A6 PDF. **Invoice issuance is OFF.** Drafting and PDF generation do not update stock; recording a completed sale is a separate action. |
+| Backups | **Available:** export and import browser-local JSON backups. Imports with a different workspace currency are rejected rather than converted. Google Drive backup is optional and requires owner-authorized OAuth configuration. |
+| Cross-device synchronization | **Not available** for the browser-local workspace. Data is tied to the browser profile and device. |
+| Older account-backed routes | **Limited / separate:** legacy pages use their existing Supabase-backed behavior and assumptions; they are not the browser-local workspace. |
+| Corrections, returns, and invoice issuance | **Planned / gated:** these workflows require separate product design and approval. Invoice issuance remains disabled. |
+
+Gross profit is completed-sale revenue minus COGS. Net profit is gross profit minus operating expenses for the selected period. These are shop-management summaries, not tax or statutory accounting reports.
 
 ## Quick start
 
-### Run the browser-local workspace
+### Requirements
 
-Requirements: Node.js 20 or newer.
+- Node.js 20 or newer
+- npm
+
+### Run locally
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000/local-invoice/](http://localhost:3000/local-invoice/). The local workspace uses IndexedDB in that browser profile and does not need Supabase credentials. Start with synthetic records if you are evaluating the workflow.
+Open [http://localhost:3000/local-invoice/](http://localhost:3000/local-invoice/). The browser-local workspace does not require Supabase credentials. Use synthetic records when evaluating the app.
 
-The rest of the application includes older account-backed routes. Their setup and data behavior differ from the browser-local workspace; do not treat those routes as proof of local-first operation.
-
-## Screens, workflows, and checks
-
-- **Inventory and costing:** create products, record opening stock and purchase receipts, allocate freight/handling by extended purchase value, and review moving weighted-average landed cost.
-- **Prices:** review a markup-based, upward-rounded suggestion, then explicitly save the selling price you choose.
-- **Drafts:** select catalogue products and retain a product, price, and currency snapshot. PDF output is a draft document, not an issued invoice.
-- **Expenses and profit:** keep operating expenses separate from acquisition costs. Gross profit is completed-sale revenue less weighted-average COGS; net profit is gross profit less operating expenses for the selected period.
-- **Backups:** JSON export/import is browser-local. Version 1, 2, and 3 backups retain BDT meaning; version 4 stores currency explicitly.
-
-Run the main local checks:
+### Checks
 
 ```bash
 npm run lint
@@ -83,34 +88,24 @@ npm run build
 
 ## Roadmap
 
-1. Continue isolated browser QA for inventory, backup recovery, mobile workflows, and A6 output.
-2. Design auditable corrections, reversals, returns, and damaged-stock handling before adding those workflows.
-3. Decide whether and how local data should synchronize across devices, including identity, encryption, conflict policy, and recovery.
-4. Keep invoice issuance disabled until its product policy, authorization, and operational gates are explicitly approved.
+- Continue isolated browser QA for inventory, backup recovery, mobile workflows, and A6 draft output.
+- Design auditable correction, reversal, returns, and damaged-stock workflows before implementation.
+- Define identity, encryption, conflict handling, and recovery before considering cross-device synchronization.
+- Keep invoice issuance disabled until its product policy, authorization, and operational gates are approved.
 
-See [Batch 02 inventory and costing design](docs/implementation/BATCH-02-INVENTORY-COSTING-DESIGN.md), [Batch 02.1 inventory foundation](docs/implementation/BATCH-02.1-LOCAL-INVENTORY-FOUNDATION.md), [Batch 02.2 sales and expenses](docs/implementation/BATCH-02.2-LOCAL-SALES-AND-EXPENSES.md), and [currency support notes](docs/implementation/LOCAL-WORKSPACE-CURRENCY.md).
+Related technical notes: [inventory and costing](docs/implementation/BATCH-02-INVENTORY-COSTING-DESIGN.md) · [local inventory foundation](docs/implementation/BATCH-02.1-LOCAL-INVENTORY-FOUNDATION.md) · [sales and expenses](docs/implementation/BATCH-02.2-LOCAL-SALES-AND-EXPENSES.md) · [workspace currency](docs/implementation/LOCAL-WORKSPACE-CURRENCY.md)
 
 ## Contributing
 
-Bug reports and focused improvements are welcome. Please use synthetic data in issue reports, include the route and browser, and never attach credentials, customer records, or an unredacted backup.
+Bug reports and focused improvements are welcome. Use synthetic data in issue reports, include the route and browser, and never attach credentials, customer records, or an unredacted backup.
 
-- [Report an issue](https://github.com/Hasnat26/DokanTools/issues)
-- [Review contribution guidance](CONTRIBUTING.md)
-- [Browse releases](https://github.com/Hasnat26/DokanTools/releases)
+- [Report a bug or request an improvement](https://github.com/Hasnat26/DokanTools/issues)
+- [Contribution guide](CONTRIBUTING.md)
+- [License](LICENSE)
+- [Releases](https://github.com/Hasnat26/DokanTools/releases)
 
-If this project is useful to your shop or your work, consider [starring the repository](https://github.com/Hasnat26/DokanTools).
+If DokanTools is useful to you, [star the repository](https://github.com/Hasnat26/DokanTools).
 
-## Project history and audit records
+---
 
-The links below preserve earlier release decisions and validation evidence. Historical claims describe their checkpoint and are not assertions of current hosting, production acceptance, or invoice authorization.
-
-- [V1 release readiness tracker](docs/V1-RELEASE-READINESS-TRACKER.md) and [release runbook](docs/V1-RELEASE-READINESS-RUNBOOK.md)
-- [PR #47 post-merge closeout](docs/PR47-POST-MERGE-CLOSEOUT.md) and [PR #47 scope and decisions](docs/PR47-SCOPE-AND-DECISIONS.md)
-- [Browser-first/local-first architecture audit](docs/ARCHITECTURE-AUDIT-BROWSER-FIRST-LOCAL-FIRST.md) and [architecture diagram](docs/ARCHITECTURE-BROWSER-FIRST-LOCAL-FIRST.md)
-- [Historical backup compatibility evidence](qa/local-first-backup/EVIDENCE-QA-R4.md) and [Batch 02.1 IndexedDB browser evidence](qa/local-first-backup/EVIDENCE-BATCH-02.1-INDEXEDDB-BROWSER-RUNTIME.md)
-- [PostgreSQL invoice integration evidence](docs/engineering-history/INVOICE_POSTGRES_INTEGRATION_RUN_2026-12-17.md)
-- [Static Pages hosting notes](docs/CLOUDFLARE-PAGES-STATIC-DEPLOYMENT.md) and [Google Drive backup setup](docs/GOOGLE-DRIVE-BACKUP-SETUP.md)
-
-## Repository presentation handoff
-
-GitHub repository settings are intentionally unchanged. See [the presentation handoff](docs/engineering-history/GITHUB-PRESENTATION-HANDOFF.md) for a suggested repository description and topics, plus the manual Social Preview upload steps. The preview image is included at [`docs/assets/dokantools-social-preview.png`](docs/assets/dokantools-social-preview.png).
+This branch's README and design package appear on the repository's main page only after the branch is merged into the default branch.
