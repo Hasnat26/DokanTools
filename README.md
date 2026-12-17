@@ -1,16 +1,20 @@
 <div align="center">
 
-<img src="assets/social/cover.svg" alt="DokanTools pilot: sales, stock and customer ledgers for small shops" width="100%">
-
 # DokanTools
 
-**Mobile-first shop operations for small retailers in Bangladesh.**
+### Mobile-first shop operations for small retailers in Bangladesh
+
+DokanTools is a Supabase-backed pilot for managing shop inventory, sales memos, customer balances, and an optional public shop page.
 
 ![Pilot build](https://img.shields.io/badge/Status-Pilot%20build-d89a36?style=for-the-badge)
 ![Next.js](https://img.shields.io/badge/Next.js-15-111827?style=for-the-badge&logo=next.js)
 ![Supabase](https://img.shields.io/badge/Supabase-Backend-3ecf8e?style=for-the-badge&logo=supabase&logoColor=white)
 
-[Overview](#overview) · [Changes](#what-changed-in-this-revision) · [Run locally](#run-locally) · [Verification](#verification-commands)
+[Run locally](#run-locally) · [Explore the design concepts](#design-preview) · [Report an issue](https://github.com/Hasnat26/DokanTools/issues) · [Releases](https://github.com/Hasnat26/DokanTools/releases)
+
+<img src="docs/design/DokanTools_Design_Package/assets/social-preview-1280x640.png" alt="DokanTools visual design concept cover" width="100%" />
+
+<sub>Repository cover concept · not a screenshot of the current application</sub>
 
 </div>
 
@@ -18,46 +22,72 @@
 
 ## Overview
 
-DokanTools is a mobile-first starter for small shops in Bangladesh. This revision focuses on the current planning milestone: safer transaction writes, shop-level privacy, inventory movement history, idempotent retries, and repeatable domain tests.
+The current application is an online pilot built with Next.js and Supabase. Shop accounts, inventory, sales memos, and customer ledger entries use the configured Supabase project. The concepts below illustrate a possible visual direction; they do not document the current interface or add functionality to the app.
 
-> **Pilot status:** not production-ready. The SQL migration must be applied to a configured Supabase project, the application must be built in an environment with dependencies installed, and staging/authenticated tests must pass before real business records are used.
+## Current capabilities
 
-## What changed in this revision
+- **Product catalog and stock:** manage catalog entries and stock items, set prices and expiry dates, review low-stock and expiry alerts, and record stock-count adjustments with a reason.
+- **Sales memos:** create a memo with product lines and an optional customer balance. The database transaction records the memo and applies the corresponding stock deduction together. Download the memo as a PDF or share its details through WhatsApp.
+- **Customer ledger:** record due and payment entries and review customer balances. A due recorded on a memo is linked to its customer ledger as part of the transaction.
+- **Optional public shop page:** shop owners control whether to publish the page and which products to show. The public product view shows product names, units, sale prices, and a stock-availability indicator; it does not show exact quantities, purchase prices, or customer balances.
 
-- Memo creation and stock deduction now use one database RPC transaction. A failed stock check rolls back the memo and stock movements together.
-- Memo sales, stock creation, stock-count corrections, and customer ledger entries have stable request IDs to prevent a retry in the same draft/session from posting the same operation twice.
-- Stock quantity changes go through an audited adjustment RPC; opening stock and sales create stock-movement records.
-- Memo due is written to the customer due ledger in the same database transaction; a due-bearing memo requires a selected or newly identified customer. Customer payments cannot exceed the currently recorded ledger balance, and idempotent retries are resolved before that balance check.
-- Audit events record memo creation, customer due/payment entries, inventory creation, stock adjustment and inventory metadata changes. Customer/shop deletion is blocked from the ordinary app so a casual delete cannot cascade away financial history.
-- A stock item’s base unit cannot be changed in this pilot build and sale units must match the stock unit; implicit kg/pack/piece conversion is deliberately blocked until explicit conversion rules are implemented.
-- Public sharing is opt-in at the shop level. Only explicitly published products appear in a narrow public view. Raw shop profiles, inventory rows, memo summaries, item catalog rows and customer due balances are not exposed anonymously.
-- Fixed Free/Pro quotas and an unverified subscription price are removed from user-facing screens pending real infrastructure-cost measurement.
-- A dependency-free deterministic domain test suite and CPU-only microbenchmark are included.
+## Pilot status and limits
+
+| Status | Details |
+|---|---|
+| **Available in the pilot** | Supabase-backed catalog and stock management, stock adjustments, sale memos, customer due/payment entries, memo PDF generation, and owner-controlled public shop pages. |
+| **Limited** | The app needs a configured Supabase service for account and transaction workflows. Pending memo recovery supports retrying an uncertain operation; it is not a complete offline transaction queue. |
+| **Not included** | Multi-currency accounting or currency conversion. The current UI formats amounts in Bangladeshi taka. A memo PDF is a sales memo, not proof of formal invoice issuance. |
+| **Not included in this pilot** | Complete offline transaction sync, multi-branch workflows, OCR bill capture, automatic purchase orders, payment gateway integrations, and automated messaging integrations. |
+
+Treat this as a pilot, not a production-ready accounting or tax system. Apply database changes to a staging project and complete authenticated, privacy, and recovery checks before using real business records. The public page is opt-in; owners should review the information they publish.
+
+## Design preview
+
+**Every screen in this gallery and the linked HTML preview is a synthetic design concept, not a live application screenshot.** Names, products, locations, amounts, and other sample data are fictional. The interactive preview runs independently and is not connected to DokanTools, Supabase, or shop data.
+
+[Open the interactive design concept](docs/design/DokanTools_Design_Package/DokanTools_UI_Preview.html) · [Read the design package notes](docs/design/DokanTools_Design_Package/README.md)
+
+| Overview concept | Inventory concept |
+|---|---|
+| ![Overview design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/01-overview.png) | ![Inventory design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/02-inventory.png) |
+| **Products concept** | **Purchase receipt concept** |
+| ![Products design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/03-products.png) | ![Purchase receipt design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/04-purchases.png) |
+| **Sales and profit concept** | **Expenses concept** |
+| ![Sales and profit design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/05-sales-profit.png) | ![Expenses design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/06-expenses.png) |
+| **Invoice draft concept** | **Shop profile concept** |
+| ![Invoice draft design preview with synthetic data; not an issued invoice](docs/design/DokanTools_Design_Package/assets/screenshots/07-invoice-draft.png) | ![Shop profile design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/08-shop-profile.png) |
+
+The [Social Preview cover](docs/design/DokanTools_Design_Package/assets/social-preview-1280x640.png) is repository artwork. Its decorative currency marks do not indicate currency conversion or multi-currency accounting in the application.
 
 ## Run locally
 
-1. Use Node.js 20 or newer.
-2. Install dependencies when network access is available:
+### Requirements
+
+- Node.js 20 or newer
+- A Supabase project with email/password authentication configured
+
+### Setup
+
+1. Install dependencies:
 
    ```bash
    npm install
    ```
 
-3. Create a Supabase project and configure email/password authentication.
-4. For a **new** database, run `supabase/schema.sql` in the Supabase SQL Editor.
-5. For an **existing** database that already uses the previous starter schema, ensure the inventory catalog migration has been applied, then run `supabase/migrations/20261019_reliability_foundation.sql`.
-6. Copy `.env.local.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
-7. Start the app:
+2. Configure the Supabase schema and migrations for a development or staging project. For a new database, start with [`supabase/schema.sql`](supabase/schema.sql). For an existing database, follow the applicable migration sequence under [`supabase/migrations/`](supabase/migrations/).
+3. Copy `.env.local.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+4. Start the development server:
 
    ```bash
    npm run dev
    ```
 
-Do not put the Supabase service-role key in a browser environment. The web app uses the public anon key and relies on RLS plus narrowly scoped SQL functions.
+Open [http://localhost:3000](http://localhost:3000). Never put the Supabase service-role key in browser environment variables. The app uses the public anon key with row-level security and scoped database functions.
 
-## Verification commands
+### Verification commands
 
-These commands do not require npm package downloads:
+These project checks do not require package downloads once Node.js is available:
 
 ```bash
 npm test
@@ -65,55 +95,25 @@ npm run verify:sql
 npm run perf
 ```
 
-The domain tests exercise money rounding, line validation, stock movement simulation, fail-closed stock checks and duplicate-request behavior. The SQL verification script is a **static source check**, not a database execution test. The microbenchmark is an in-process helper benchmark, not a network or Postgres load test.
-
-When dependencies are installed, also run:
+With dependencies installed, also run:
 
 ```bash
 npm run lint
+npm run typecheck
 npm run build
 ```
 
-Then test the SQL functions against staging with at least two separate shop accounts and verify RLS/public views before inviting pilot users.
+The SQL verification command checks source definitions; it is not a live database test. The performance script measures local helper calculations, not Supabase or PostgreSQL load. Validate database behavior against staging before a pilot.
 
+## Roadmap
 
-## Windows PowerShell quick start
+- Complete offline transaction handling and recovery before describing the app as usable without a network connection.
+- Validate database migrations, row-level privacy, and transaction recovery with authenticated staging accounts.
+- Design multi-branch, OCR, purchase-order, payment, and automated messaging workflows before implementation.
+- Keep the distinction between a sales memo and any future formal invoice workflow explicit.
 
-On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy. From this project's folder, run:
+## Contributing
 
-```powershell
-npm.cmd install
-npm.cmd run lint
-npm.cmd run typecheck
-npm.cmd run test
-npm.cmd run verify:sql
-npm.cmd run perf
-npm.cmd run build
-```
+Use [GitHub issues](https://github.com/Hasnat26/DokanTools/issues) to report bugs or propose focused changes. Include the relevant route and browser, and use synthetic data only. Do not post credentials, customer records, balances, or unredacted database exports.
 
-Run one command at a time when diagnosing failures. See [`START_HERE_BN.md`](./START_HERE_BN.md) for the full Bangla restart guide. Do not use `npm audit fix --force` without reviewing the proposed changes. The current package targets Next.js `15.5.28` and React `19.3.x`; package audit results still need checking after installation.
-
-## Public shop page privacy
-
-- The shop owner must explicitly publish the shop page from the dashboard.
-- Individual products are hidden from the public page until the owner checks “পাবলিক দোকান পেজে পণ্যের নাম ও বিক্রয়মূল্য দেখান”.
-- The public product view exposes only product name, unit, sale price, and a boolean stock-availability indicator. It does not expose purchase price, exact quantity or expiry.
-- Customer names, phone numbers, dues, memos and memo summaries are not available on the public page. The previous phone-number-only public due lookup has been removed because it could reveal personal financial information.
-
-## Known limitations before real pilot use
-
-- A complete offline transaction queue / PWA service-worker implementation is **not yet included**. The app should not yet be represented as capable of creating and reliably syncing all transaction types without internet.
-- The new SQL migration has not been executed against a live PostgreSQL/Supabase instance in this environment. Apply it in staging and validate the functions and grants before using this build with business data.
-- The full Next.js lint/build and browser end-to-end tests could not be run in this environment because dependency installation could not reach the npm registry.
-- Customer creation remains a separate call before a memo/ledger RPC. If the network response is lost during customer creation, refresh and verify the customer record before retrying.
-- Memo sale and due are linked by the database RPC, but the separate manual customer-ledger form can still be used to enter the same sale’s due a second time. Pilot instructions must prohibit duplicating a memo’s already-recorded due; a linked invoice-settlement workflow remains future work.
-- Payment gateways, SMS/WhatsApp APIs, OCR bill capture, automatic purchase orders and full multi-branch UI are not included in this stage.
-- Backups and restore require configured infrastructure and an actual restore drill; this archive does not prove a deployed backup exists.
-
-## Working principles
-
-1. Preserve existing financial history; use adjustment/reversal records rather than silent edits.
-2. Treat the database as the authority for transaction totals and inventory constraints.
-3. Do not repeat a payment or sale until the previous operation status is checked.
-4. Keep tenant isolation and basic data protection independent of future paid plans.
-5. Expand pilot access only after critical data isolation, idempotency, stock/accounting, sync/recovery and usability acceptance tests pass.
+See the [release history](https://github.com/Hasnat26/DokanTools/releases) for published versions.
