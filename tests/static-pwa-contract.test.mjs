@@ -47,6 +47,14 @@ test("local invoice action feedback is visible, live, and reports async progress
   assert.match(page, /disabled=\{busy\}/);
 });
 
+test("local invoice rows keep stable identities and show calculation validation", () => {
+  const page = readFileSync("src/app/local-invoice/page.tsx", "utf8");
+  assert.match(page, /key=\{line\.rowKey\}/);
+  assert.match(page, /updateLine\(line\.rowKey,/);
+  assert.match(page, /removeLocalInvoiceLine\(current,\s*line\.rowKey\)/);
+  assert.match(page, /localInvoiceValidationMessage\(calculation\.reason\)/);
+});
+
 test("PWA manifest and service worker are present", () => {
   assert.equal(existsSync("public/manifest.webmanifest"), true);
   assert.equal(existsSync("public/sw.js"), true);

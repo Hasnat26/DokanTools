@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatLocalInvoiceFailure } from "../src/lib/local-invoice-feedback.mjs";
+import { formatLocalInvoiceFailure, localInvoiceValidationMessage } from "../src/lib/local-invoice-feedback.mjs";
 
 test("local invoice failures name the action and preserve the operation reason", () => {
   assert.equal(
@@ -28,5 +28,16 @@ test("storage and backup error codes are presented as plain English", () => {
   assert.equal(
     formatLocalInvoiceFailure("backupImport", new Error("INVALID_BACKUP_FORMAT")),
     "Could not import the backup. The selected file is not a valid DokanTools backup.",
+  );
+});
+
+test("incomplete invoice lines show a clear English validation message", () => {
+  assert.equal(
+    localInvoiceValidationMessage("ITEM_NAME_REQUIRED"),
+    "Enter an item name on each line, or remove unused lines.",
+  );
+  assert.equal(
+    localInvoiceValidationMessage("INVALID_LINE"),
+    "Enter a valid quantity and a positive unit price with up to 2 decimal places.",
   );
 });

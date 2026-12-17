@@ -62,3 +62,17 @@ export function formatLocalInvoiceFailure(action, cause) {
     ? `Could not ${label}. ${detail}`
     : `Could not ${label}. Please try again.`;
 }
+
+const VALIDATION_MESSAGES = {
+  EMPTY_INVOICE: "Add at least one complete invoice line to calculate a total.",
+  ITEM_NAME_REQUIRED: "Enter an item name on each line, or remove unused lines.",
+  INVALID_QUANTITY: "Enter a quantity greater than zero with up to 3 decimal places.",
+  INVALID_LINE: "Enter a valid quantity and a positive unit price with up to 2 decimal places.",
+  INVALID_LINE_AMOUNT: "This line total is outside the supported range.",
+  TOTAL_OVERFLOW: "The invoice total is outside the supported range.",
+};
+
+export function localInvoiceValidationMessage(reason) {
+  return VALIDATION_MESSAGES[reason] ||
+    "Complete each invoice line with an item name, valid quantity, and positive unit price.";
+}

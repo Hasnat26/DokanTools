@@ -8,14 +8,16 @@ import { localFirstStore, getOrCreateLocalWorkspace, saveLocalWorkspace } from "
 import { backupToDrive, restoreFromDrive, disconnectDrive } from "@/lib/google-drive-backup.mjs";
 import { requestGoogleDriveAccessToken } from "@/lib/google-drive-oauth.mjs";
 import { sharePdfFile } from "@/lib/pdf-sharing.mjs";
-import { formatLocalInvoiceFailure } from "@/lib/local-invoice-feedback.mjs";
+import { formatLocalInvoiceFailure, localInvoiceValidationMessage } from "@/lib/local-invoice-feedback.mjs";
+import { removeLocalInvoiceLine } from "@/lib/local-invoice-lines.mjs";
 
-type Line = { name: string; quantity: string; unit: string; unitPrice: string };
-type Invoice = { id: string; workspace_id: string; status: "draft"; created_at: string; updated_at: string; revision: number; shop: { name: string; address: string; phone: string }; customer: { name: string; phone: string }; lines: Line[]; total_minor: number; pdf_artifact: null };
+type InvoiceLine = { name: string; quantity: string; unit: string; unitPrice: string };
+type Line = InvoiceLine & { rowKey: number };
+type Invoice = { id: string; workspace_id: string; status: "draft"; created_at: string; updated_at: string; revision: number; shop: { name: string; address: string; phone: string }; customer: { name: string; phone: string }; lines: InvoiceLine[]; total_minor: number; pdf_artifact: null };
 type Workspace = { id: string; name: string; address?: string; phone?: string; created_at: string; updated_at: string };
 type Product = { id: string; workspace_id: string; name: string; unit: string; unitPrice: string; updated_at?: string };
 
-const emptyLine: Line = { name: "", quantity: "1", unit: "pc", unitPrice: "" };
+const emptyLine: InvoiceLine = { name: "", quantity: "1", unit: "pc", unitPrice: "" };
 const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
 export default function LocalInvoicePage() {
@@ -29,7 +31,8 @@ export default function LocalInvoicePage() {
   const [shopPhone, setShopPhone] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [lines, setLines] = useState<Line[]>([{ ...emptyLine }]);
+  const lineKeyRef = useRef(0);
+  const [lines, setLines] = useState<Line[]>([{ ...emptyLine, rowKey: 0 }]);
   const [productName, setProductName] = useState("");
   const [productUnit, setProductUnit] = useState("pc");
   const [productPrice, setProductPrice] = useState("");
@@ -58,6 +61,11 @@ export default function LocalInvoicePage() {
 
   const calculation = useMemo(() => calculateLocalInvoice(lines), [lines]);
   const totalLabel = calculation.valid ? formatLocalBDT(calculation.totalMinor) : "—";
+
+  function createLine(line: InvoiceLine = emptyLine): Line {
+    lineKeyRef.current += 1;
+    return { ...line, rowKey: lineKeyRef.current };
+  }
 
   const reload = useCallback(async (ws: Workspace) => {
     const [savedInvoices, savedProducts, savedCustomers] = await Promise.all([
@@ -93,16 +101,16 @@ export default function LocalInvoicePage() {
     setStatus("");
   }
 
-  function updateLine(index: number, field: keyof Line, value: string) {
+  function updateLine(rowKey: number, field: keyof InvoiceLine, value: string) {
     invalidatePdf();
-    setLines(current => current.map((line, i) => i === index ? { ...line, [field]: value } : line));
+    setLines(current => current.map(line => line.rowKey === rowKey ? { ...line, [field]: value } : line));
   }
 
   function startNew() {
     setDraftId("");
     setCustomerName("");
     setCustomerPhone("");
-    setLines([{ ...emptyLine }]);
+    setLines([createLine()]);
     invalidatePdf();
     setError("");
     setStatus("New local draft.");
@@ -143,7 +151,7 @@ export default function LocalInvoicePage() {
         revision: existing?.revision || 1,
         shop: { name: shopName.trim(), address: shopAddress.trim(), phone: shopPhone.trim() },
         customer: { name: customerName.trim(), phone: customerPhone.trim() },
-        lines: lines.map(line => ({ ...line })),
+        lines: lines.map(({ name, quantity, unit, unitPrice }) => ({ name, quantity, unit, unitPrice })),
         total_minor: calculation.totalMinor,
         pdf_artifact: null,
       };
@@ -170,7 +178,7 @@ export default function LocalInvoicePage() {
     setShopPhone(invoice.shop.phone || "");
     setCustomerName(invoice.customer.name || "");
     setCustomerPhone(invoice.customer.phone || "");
-    setLines(invoice.lines.map(line => ({ ...line })));
+    setLines(invoice.lines.map(line => createLine(line)));
     invalidatePdf();
     setError("");
     setStatus("Draft loaded from IndexedDB. Changes will be saved locally.");
@@ -296,8 +304,9 @@ export default function LocalInvoicePage() {
   }
 
   function addProductToInvoice(product: Product) {
+    const line = createLine({ name: product.name, quantity: "1", unit: product.unit, unitPrice: product.unitPrice });
     invalidatePdf();
-    setLines(current => [...current, { name: product.name, quantity: "1", unit: product.unit, unitPrice: product.unitPrice }]);
+    setLines(current => [...current, line]);
     setError(""); setStatus(`${product.name} added to the draft.`);
   }
 
@@ -541,14 +550,14 @@ export default function LocalInvoicePage() {
           {customerEditId&&<button className="text-sm underline" type="button" onClick={()=>{setCustomerEditId("");setCustomerFormName("");setCustomerFormPhone("");setError("");setStatus("Customer edit cancelled.");}} disabled={busy}>Cancel edit</button>}
           {customers.length>0&&<div className="mt-2 space-y-2">{customers.map(c=><div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2"><div><strong>{c.name}</strong><p className="text-xs">{c.phone || "No phone"}</p></div><div className="flex gap-2"><button className="btn-secondary" type="button" onClick={()=>selectCustomer(c.id)} disabled={busy}>Use</button><button className="btn-secondary" type="button" onClick={()=>editCustomer(c)} disabled={busy}>Edit</button><button className="text-red-600" type="button" onClick={()=>void deleteCustomer(c.id)} disabled={busy}>Delete</button></div></div>)}</div>}
         </div>
-        <div className="border-t pt-3"><div className="flex items-center justify-between"><h3 className="font-semibold">Invoice lines</h3><button className="btn-secondary" type="button" onClick={()=>{invalidatePdf();setLines(current=>[...current,{...emptyLine}]);setError("");setStatus("Invoice line added.");}} disabled={busy}>+ Line</button></div>
-          {lines.map((line,index)=><div key={index} data-testid="local-invoice-line" className="mt-3 rounded-lg border p-3 space-y-2">
-            <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Item<input className="field mt-1" value={line.name} onChange={e=>updateLine(index,"name",e.target.value)} disabled={busy} /></label><label className="text-sm">Unit<input className="field mt-1" value={line.unit} onChange={e=>updateLine(index,"unit",e.target.value)} disabled={busy} /></label></div>
-            <div className="grid grid-cols-2 gap-2"><label className="text-sm">Quantity<input className="field mt-1" type="number" min="0.001" step="0.001" value={line.quantity} onChange={e=>updateLine(index,"quantity",e.target.value)} disabled={busy} /></label><label className="text-sm">Unit price (BDT)<input className="field mt-1" type="number" min="0.01" step="0.01" value={line.unitPrice} onChange={e=>updateLine(index,"unitPrice",e.target.value)} disabled={busy} /></label></div>
-            <div className="flex items-center justify-between text-sm"><span>Line total: {calculation.valid?formatLocalBDT(calculation.lineTotalsMinor[index]):"—"}</span>{lines.length>1&&<button className="text-red-600" type="button" onClick={()=>{invalidatePdf();setLines(current=>current.filter((_,i)=>i!==index));setError("");setStatus("Invoice line removed.");}} disabled={busy}>Remove</button>}</div>
+        <div className="border-t pt-3"><div className="flex items-center justify-between"><h3 className="font-semibold">Invoice lines</h3><button className="btn-secondary" type="button" onClick={()=>{const line=createLine();invalidatePdf();setLines(current=>[...current,line]);setError("");setStatus("Invoice line added.");}} disabled={busy}>+ Line</button></div>
+          {lines.map((line,index)=><div key={line.rowKey} data-testid="local-invoice-line" className="mt-3 rounded-lg border p-3 space-y-2">
+            <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Item<input className="field mt-1" value={line.name} onChange={e=>updateLine(line.rowKey,"name",e.target.value)} disabled={busy} /></label><label className="text-sm">Unit<input className="field mt-1" value={line.unit} onChange={e=>updateLine(line.rowKey,"unit",e.target.value)} disabled={busy} /></label></div>
+            <div className="grid grid-cols-2 gap-2"><label className="text-sm">Quantity<input className="field mt-1" type="number" min="0.001" step="0.001" value={line.quantity} onChange={e=>updateLine(line.rowKey,"quantity",e.target.value)} disabled={busy} /></label><label className="text-sm">Unit price (BDT)<input className="field mt-1" type="number" min="0.01" step="0.01" value={line.unitPrice} onChange={e=>updateLine(line.rowKey,"unitPrice",e.target.value)} disabled={busy} /></label></div>
+            <div className="flex items-center justify-between text-sm"><span>Line total: {calculation.valid?formatLocalBDT(calculation.lineTotalsMinor[index]):"—"}</span>{lines.length>1&&<button className="text-red-600" type="button" onClick={()=>{invalidatePdf();setLines(current=>removeLocalInvoiceLine(current,line.rowKey));setError("");setStatus("Invoice line removed.");}} disabled={busy}>Remove</button>}</div>
           </div>)}
         </div>
-        <div className="rounded-xl bg-slate-50 p-4"><div className="flex justify-between font-bold text-lg"><span>Total</span><span>BDT {totalLabel}</span></div></div>
+        <div className="rounded-xl bg-slate-50 p-4"><div className="flex justify-between font-bold text-lg"><span>Total</span><span>BDT {totalLabel}</span></div>{!calculation.valid&&<p className="mt-1 text-sm text-amber-800" role="status" aria-live="polite">{localInvoiceValidationMessage(calculation.reason)}</p>}</div>
         <div className="flex flex-wrap gap-2">
           <button className="btn-primary" type="button" onClick={()=>void saveDraft()} disabled={busy}>{busy&&status.startsWith("Saving draft") ? "Saving…" : "Save draft locally"}</button>
           <button className="btn-secondary" type="button" onClick={()=>void generatePdf()} disabled={busy}>{busy&&status.startsWith("Generating A6 PDF") ? "Generating…" : "Generate A6 PDF"}</button>
