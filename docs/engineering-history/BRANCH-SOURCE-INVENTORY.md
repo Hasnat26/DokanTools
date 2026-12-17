@@ -1,8 +1,33 @@
 # DT-HIST-01 — Branch source inventory
 
-Read-only snapshot; comparison baseline 2a1ca9770c65c0f3a3c56b0ba835add0d9272e19
+**Final semantic audit completed:** 2026-12-17. The underlying source snapshot is the verified bundle at `2a1ca9770c65c0f3a3c56b0ba835add0d9272e19`; live GitHub was rechecked after the documentation checkpoint `ef25b1f3d876f656ba32d2fd01a21be39549c487`. All 18 branch names remain present; 17 tips match the bundle, and the active Batch 01 branch has advanced by one docs-only commit. Branch counts below compare each snapshot tip with the open PR #55 head `0bcf14df0081e0722b173540413e07038f1182ec`. They are ancestry facts, not merge or deletion instructions.
 
-All paths and commits below are extracted from the uploaded bundle. Three-dot diff is branch-side change since merge base, not a merge recommendation.
+| Branch | Snapshot tip | Commits unique vs PR #55 head | Final source disposition |
+|---|---|---:|---|
+| `corrective/a6-a4-print-controlled-2026-11-17` | `19dffdff` | 27 | Preserve acceptance/security evidence; do not merge its older application tree wholesale. Exact-tip Draft Memo CI and security audit passed; AG-01/02/03/04/08 remained blocked. |
+| `delivery/dokantools-v1-2026-11-19` | `357a6969` | 0 | Keep: open PR #55 base. |
+| `docs/open-source-landing` | `6c4c84d1` | 6 | Preserve pending owner license decision and root governance placement review. |
+| `docs/pr47-post-merge-closeout-2026-11-23` | `70c33ef9` | 0 | Ancestor; deletion candidate after dependency check. |
+| `docs/readme-section-order` | `3c6535c3` | 3 | Keep: open PR #57 head. |
+| `docs/v1-final-evidence-tracker-2026-11-24` | `c662b664` | 0 | Ancestor; deletion candidate after dependency check. |
+| `docs/v1-recovery-drill-procedure-2026-11-24` | `007fe986` | 0 | Ancestor; procedure only; actual recovery drill was not run. Deletion candidate after dependency check. |
+| `feat/option-a-pdf-download-whatsapp-share` | `39505144` | 0 | Ancestor; code/tests are in later history. Device/recipient acceptance remains unverified. Deletion candidate after dependency check. |
+| `feat/slip-format-and-logo` | `d33a5cce` | 11 | Preserve exact source before cleanup; DB v3, `meta`, counters, billing and restore differ from Batch 01. Selective adaptation only. |
+| `feature/browser-first-local-first-pwa-2026-11-24` | `0bcf14df` | 0 | Keep: open draft PR #55 head. Latest exact-head run was cancelled; Run #258 passed on older SHA `2f180659`. |
+| `feature/draft-memo-local-mvp-2026-11-19` | `dd76b717` | 0 | Ancestor; A6 draft memo work is in history. Physical print remains unverified. Deletion candidate after dependency check. |
+| `fix/ch3-category-tenant-integrity-2026-11-19` | `43c04e22` | 0 | Ancestor; retain as historical category/Unicode test reference, not local-first invoice proof. Deletion candidate after dependency check. |
+| `fix/dt-batch-01-backup-integrity` | `2a1ca977` | 3 | Keep active. Live tip is `ef25b1f3`; its one post-bundle commit adds three Markdown files only. |
+| `governance/ch4-replacement-manifest-2026-11-11` | `0fb7f813` | 1 | Preserve as one unique historical manifest revision; its freeze did not lock changing refs. |
+| `integration/ifmvp-controlled-candidate-2026-11-11` | `6cc0ce85` | 0 | Ancestor; stale-request/session guards are already in history. Deletion candidate after dependency check. |
+| `main` | `c37fa048` | 2 | Keep default branch; GitHub reports it protected. It remains a separate baseline from PR #55. |
+| `qa/ch4-local-supabase-integration-2026-11-12` | `bb41352e` | 54 | Preserve QA harness. Exact-tip Run [43164072922](https://github.com/Hasnat26/DokanTools/actions/runs/43164072922) passed its disposable local integration workflow. |
+| `release/v1-readiness-package-2026-11-24` | `f5bdc1ee` | 0 | Ancestor; readiness package records open external gates, not release GO. Deletion candidate after dependency check. |
+
+### Final branch cleanup recommendation
+
+Keep the five active/default/PR-referenced branches above. Eight ancestor branches are candidates for removal after branch-specific dependency checks. The five unique-history branches (`corrective`, `docs/open-source-landing`, `feat/slip-format-and-logo`, `governance`, `qa`) should be captured by owner-approved remote archive tags or another durable archive before removing their branch names. No deletion or merge was performed. Check rulesets and deployment/automation references before acting; GitHub's branch listing showed `main` protected and the other branch `protected` flags false, which does not independently prove the absence of repository rulesets.
+
+---
 
 ## corrective/a6-a4-print-controlled-2026-11-17
 
