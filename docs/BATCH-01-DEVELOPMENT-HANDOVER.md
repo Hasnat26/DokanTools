@@ -3,6 +3,9 @@
 Date: 2026-12-17
 Status: Development checkpoint only
 Release acceptance: NOT APPROVED
+Verified application/test checkpoint: 49cee3b5ca9582753544bc191d25f524c735f062
+Previous English-language checkpoint: f30c2f1ffd7191e105423b37c0ced1559134180f
+Current stage: M0 controlled preview readiness — local verification recorded; hosted preview and DEMO acceptance remain pending.
 
 ## Repository and authority
 
@@ -58,7 +61,7 @@ Previously referred to as DT-002.
 - Added duplicate record ID rejection.
 - Added reserved workspace ID rejection.
 - Added eight targeted regression tests.
-- Historical backup compatibility remains pending.
+- Historical backup compatibility has user-provided loopback browser evidence of 6/6 PASS; Codex did not perform that browser run, and independent reproduction remains pending.
 
 ## Verified local test evidence
 
@@ -86,7 +89,7 @@ They do not establish full CI or release acceptance.
 1. Real IndexedDB merge and replace regression tests.
 2. Cross-workspace collision rejection verification.
 3. Atomic rollback and unchanged-record verification.
-4. Historical backup compatibility review.
+4. Independent reproduction/review of the user-provided historical backup compatibility result.
 5. DT-LF-003: Backup timestamp validation.
 6. DT-LF-004: Shop profile timestamp consistency.
 7. Consistent backup snapshot review.
@@ -168,8 +171,10 @@ Next task:
 Verify forced mid-write transaction rollback and
 strengthen expected rejection-code assertions.
 
-Independent QA, historical backup compatibility,
-full CI and hosted acceptance remain pending.
+At this R2 checkpoint, independent QA, historical backup compatibility,
+full CI and hosted acceptance were pending. Later R4 browser evidence is
+recorded below with its user-provided provenance; independent reproduction,
+full CI and hosted acceptance remain open.
 
 ## Portable development workflow
 
@@ -219,7 +224,7 @@ Use the displayed Rollback R3 URL.
 Application source unchanged.
 
 Outstanding:
-- Historical backup compatibility.
+- Historical backup compatibility: user-provided loopback browser run passed 6/6; independent reproduction remains pending.
 - Independent QA review.
 - Full exact-head CI acceptance.
 - Hosted preview acceptance.
@@ -227,3 +232,14 @@ Outstanding:
 
 Engineering regression passed.
 Final release acceptance NOT GRANTED.
+
+## M0 local verification and integration evidence — 2026-12-17
+
+Application/test checkpoint: `49cee3b5ca9582753544bc191d25f524c735f062`.
+
+- Historical backup compatibility R4: user-provided loopback IndexedDB browser run passed 6/6; Codex did not execute that browser run. Evidence: `qa/local-first-backup/EVIDENCE-QA-R4.md`. Independent reproduction remains outstanding.
+- PostgreSQL invoice integration: IF-QA-007/008 concurrency/numbering and IF-QA-009 partial-write rollback passed on a verified disposable PostgreSQL 16.16 cluster. Evidence: `docs/engineering-history/INVOICE_POSTGRES_INTEGRATION_RUN_2026-12-17.md`.
+- The English-language checkpoint is `f30c2f1ffd7191e105423b37c0ced1559134180f`; the current harness checkpoint is `49cee3b5ca9582753544bc191d25f524c735f062`.
+- Local M0 command results and limits: `docs/engineering-history/M0_LOCAL_PREVIEW_READINESS_2026-12-17.md`.
+
+These are local engineering checks only. Cloudflare account/project linkage, preview-branch activation, generated preview URL/deployment SHA, and the interactive DEMO checklist remain unverified. Invoice issuance remains OFF; release acceptance is not granted.

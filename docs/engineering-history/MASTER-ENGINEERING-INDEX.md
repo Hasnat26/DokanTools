@@ -39,7 +39,7 @@ The central engineering lesson is to compare exact commit and data-model contrac
 | PWA test corrections | Runs #232/#236 found ambiguous selectors before reaching offline assertions; Run #240 had a stale QR route expectation and an incorrect assumption that a saved draft auto-opens; Run #244 failed while apt mirrors stalled before browser checks. Later exact-head runs, including #247, #248, #249 and #251–#258, passed on their respective SHAs. | Separate application/test defects from test assumptions and runner setup failures. Do not call those failures service-worker defects. |
 | Corrective acceptance/security branch | At exact tip `19dffdff5e5a37c092545f11069c11a10bd7d64f`, Draft Memo CI and security/dependency audit both passed. The register recorded AG-05/06/07 as scope-limited PASS; AG-01/02/03/04/08 remained blocked. | A clean exact-tip CI run does not erase outstanding physical, independent-QA, Auth/PostgREST, offline or licensing gates. |
 | CH-4 local Supabase QA branch | Exact-tip CI Run [43164072922](https://github.com/Hasnat26/DokanTools/actions/runs/43164072922) passed the disposable local stack, Auth/PostgREST/RLS suites, Next route checks, issue-gate/no-side-effect checks, redacted evidence and cleanup. | Strong integration-test pattern for the legacy Supabase candidate. It is not hosted/production evidence and does not test the current IndexedDB backup code. |
-| Batch 01 backup-integrity QA | The preserved synthetic run reported 17/17 targeted unit tests, 5/5 readiness checks and 13/13 R3 browser regression checks. Both forced rollback cases preserved existing data and allowed retry. | Synthetic IndexedDB evidence at its recorded application checkpoint. Independent QA, historical backup fixtures and exact-current full CI remain separate. |
+| Batch 01 backup-integrity QA | The preserved synthetic run reported 17/17 targeted unit tests, 5/5 readiness checks and 13/13 R3 browser regression checks. User-provided loopback IndexedDB R4 browser evidence reports 6/6 PASS. On checkpoint `49cee3b5ca9582753544bc191d25f524c735f062`, disposable PostgreSQL 16.16 IF-QA-007/008 concurrency/numbering and IF-QA-009 rollback passed. | R4 is user-provided browser evidence, not a Codex-executed or independently reproduced run. PostgreSQL results are local disposable-database runtime evidence. Exact-checkpoint local M0 checks are recorded separately; hosted preview and DEMO acceptance remain pending. |
 
 Historical PWA test failures and the Batch 01 synthetic results are evidence about their recorded commits only. No claim is made that the current project is release-ready.
 
@@ -47,7 +47,7 @@ Historical PWA test failures and the Batch 01 synthetic results are evidence abo
 
 The Batch 01/current local-first store uses IndexedDB database version 1 and applies backup ownership preflight before mutation. The slip/logo branch uses database version 3, adds a `meta` store and invoice counters, and keeps `schemaVersion: 1` while adding workspace, invoice, billing and payment fields. Its restore implementation does not include the current cross-workspace ID-collision preflight. Its invoice `total_minor` is the billing-adjusted grand total, while the current validator recomputes the base line total. A version-3 database also cannot be opened by the current version-1 client without a `VersionError`.
 
-Therefore, do not merge or copy the slip branch store or restore function wholesale. The PDF layout and logo validation modules are selective adaptation candidates only after a versioned migration, backup compatibility fixtures, counter semantics and downgrade policy are approved and tested. The historical backup compatibility test remains **pending**.
+Therefore, do not merge or copy the slip branch store or restore function wholesale. The PDF layout and logo validation modules are selective adaptation candidates only after a versioned migration, backup compatibility fixtures, counter semantics and downgrade policy are approved and tested. Historical backup compatibility R4 has a user-provided loopback run recorded as 6/6 PASS; independent reproduction remains **pending**.
 
 ## Branch cleanup execution
 
@@ -104,7 +104,16 @@ git clone --branch fix/dt-batch-01-backup-integrity https://github.com/Hasnat26/
 
 ## Recommended next engineering sequence
 
-1. Complete `DT-B01-QA-R4` with synthetic fixtures from historical schema variants. Assert acceptance/rejection codes, preserved state and rollback on the current Batch 01 baseline. Do not use production data.
-2. Decide whether to adapt the logo and slip PDF only after R4. Do not port billing, VAT/BIN, Android or invoice-number policy without a product decision.
+1. Independently reproduce/review the user-provided `DT-B01-QA-R4` loopback result (6/6 PASS) with synthetic fixtures from historical schema variants. Do not use production data.
+2. Decide whether to adapt the logo and slip PDF only after independent R4 review. Do not port billing, VAT/BIN, Android or invoice-number policy without a product decision.
 3. Re-run full exact-head CI on the selected current development SHA. Keep external preview, device sharing/printing and release readiness as distinct acceptance gates.
 4. Keep the 10 remaining branch refs as listed above while PRs or unique-history work remain open. Revisit cleanup only after the owner reviews those remaining histories and PRs.
+
+## Current Batch 01 checkpoint — M0 local readiness
+
+Verified application/test checkpoint: `49cee3b5ca9582753544bc191d25f524c735f062`. The English-language checkpoint is `f30c2f1ffd7191e105423b37c0ced1559134180f`; the current PostgreSQL harness checkpoint is `49cee3b5ca9582753544bc191d25f524c735f062`.
+
+- User-provided R4 loopback IndexedDB run: 6/6 PASS; not executed by Codex. See `qa/local-first-backup/EVIDENCE-QA-R4.md`.
+- Codex-run PostgreSQL 16.16 disposable integration: IF-QA-007/008 and IF-QA-009 PASS. See `docs/engineering-history/INVOICE_POSTGRES_INTEGRATION_RUN_2026-12-17.md`.
+- Exact-checkpoint local M0 results and limitations: `docs/engineering-history/M0_LOCAL_PREVIEW_READINESS_2026-12-17.md`.
+- Hosted Cloudflare preview and interactive DEMO acceptance are not established by these local results. Invoice issuance remains OFF.
