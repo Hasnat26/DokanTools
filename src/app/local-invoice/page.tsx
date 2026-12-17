@@ -10,12 +10,14 @@ import { requestGoogleDriveAccessToken } from "@/lib/google-drive-oauth.mjs";
 import { sharePdfFile } from "@/lib/pdf-sharing.mjs";
 import { formatLocalInvoiceFailure, localInvoiceValidationMessage } from "@/lib/local-invoice-feedback.mjs";
 import { removeLocalInvoiceLine } from "@/lib/local-invoice-lines.mjs";
+import { formatInventoryQuantity, suggestSellingPrice } from "@/lib/local-inventory-domain.mjs";
 
-type InvoiceLine = { name: string; quantity: string; unit: string; unitPrice: string };
+type InvoiceLine = { name: string; quantity: string; unit: string; unitPrice: string; productId?: string; catalogUnitPrice?: string; overrideReason?: string };
 type Line = InvoiceLine & { rowKey: number };
 type Invoice = { id: string; workspace_id: string; status: "draft"; created_at: string; updated_at: string; revision: number; shop: { name: string; address: string; phone: string }; customer: { name: string; phone: string }; lines: InvoiceLine[]; total_minor: number; pdf_artifact: null };
-type Workspace = { id: string; name: string; address?: string; phone?: string; created_at: string; updated_at: string };
-type Product = { id: string; workspace_id: string; name: string; unit: string; unitPrice: string; updated_at?: string };
+type Workspace = { id: string; name: string; address?: string; phone?: string; created_at: string; updated_at: string; markupBasisPoints?: number; priceRoundUpMinor?: number };
+type Product = { id: string; workspace_id: string; name: string; unit: string; unitPrice: string; updated_at?: string; onHandMilli?: number; inventoryValueMinor?: number; averageUnitCostMinor?: number; lastPurchaseUnitCostMinor?: number | null; hasStockHistory?: boolean };
+type PurchaseReceipt = { id: string; workspace_id: string; received_at: string; purchaseTotalMinor: number; directCostTotalMinor: number; directCosts: Array<{id:string;category:string;amountMinor:number}>; lines: Array<{id:string;productId:string;productName:string;unit:string;quantityMilli:number;purchaseUnitCostMinor:number;purchaseAmountMinor:number;allocatedDirectCostMinor:number;landedCostMinor:number}> };
 
 const emptyLine: InvoiceLine = { name: "", quantity: "1", unit: "pc", unitPrice: "" };
 const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
@@ -24,6 +26,17 @@ export default function LocalInvoicePage() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [receipts, setReceipts] = useState<PurchaseReceipt[]>([]);
+  const [markupPercent, setMarkupPercent] = useState("30");
+  const [roundIncrement, setRoundIncrement] = useState("5");
+  const [openingProductId, setOpeningProductId] = useState("");
+  const [openingQuantity, setOpeningQuantity] = useState("");
+  const [openingUnitCost, setOpeningUnitCost] = useState("");
+  const [receiptLines, setReceiptLines] = useState([{ productId: "", quantity: "", unitCost: "" }]);
+  const [receiptFreight, setReceiptFreight] = useState("");
+  const [receiptHandling, setReceiptHandling] = useState("");
+  const [receiptOtherCategory, setReceiptOtherCategory] = useState("");
+  const [receiptOtherCost, setReceiptOtherCost] = useState("");
   const [customers, setCustomers] = useState<Array<{ id: string; workspace_id: string; name: string; phone: string }>>([]);
   const [draftId, setDraftId] = useState("");
   const [shopName, setShopName] = useState("");
@@ -61,6 +74,13 @@ export default function LocalInvoicePage() {
 
   const calculation = useMemo(() => calculateLocalInvoice(lines), [lines]);
   const totalLabel = calculation.valid ? formatLocalBDT(calculation.totalMinor) : "—";
+  function productSuggestedPrice(product: Product) {
+    if (!product.onHandMilli || !product.inventoryValueMinor) return null;
+    const markup = Number(markupPercent), increment = Number(roundIncrement);
+    if (!Number.isFinite(markup) || markup < 0 || !Number.isFinite(increment) || increment <= 0) return null;
+    try { return suggestSellingPrice({ landedUnitCostMinor: product.averageUnitCostMinor || 0, markupBasisPoints: Math.round(markup * 100), roundUpIncrementMinor: Math.max(1, Math.round(increment * 100)) }); }
+    catch { return null; }
+  }
 
   function createLine(line: InvoiceLine = emptyLine): Line {
     lineKeyRef.current += 1;
@@ -68,14 +88,16 @@ export default function LocalInvoicePage() {
   }
 
   const reload = useCallback(async (ws: Workspace) => {
-    const [savedInvoices, savedProducts, savedCustomers] = await Promise.all([
+    const [savedInvoices, savedProducts, savedCustomers, savedReceipts] = await Promise.all([
       localFirstStore.listInvoices(ws.id),
-      localFirstStore.listProducts(ws.id),
+      localFirstStore.listInventoryProducts(ws.id),
       localFirstStore.listCustomers(ws.id),
+      localFirstStore.listPurchaseReceipts(ws.id),
     ]);
     setInvoices(savedInvoices as Invoice[]);
     setProducts(savedProducts as Product[]);
     setCustomers(savedCustomers as typeof customers);
+    setReceipts(savedReceipts as PurchaseReceipt[]);
   }, []);
 
   useEffect(() => {
@@ -88,6 +110,8 @@ export default function LocalInvoicePage() {
         setShopName(ws.name || "");
         setShopAddress(ws.address || "");
         setShopPhone(ws.phone || "");
+        setMarkupPercent(String(ws.markupBasisPoints == null ? 30 : ws.markupBasisPoints / 100));
+        setRoundIncrement(String(ws.priceRoundUpMinor == null ? 500 : ws.priceRoundUpMinor / 100));
         await reload(ws);
       } catch (cause) {
         if (alive) setError(cause instanceof Error ? cause.message : "LOCAL_STORAGE_UNAVAILABLE");
@@ -106,6 +130,15 @@ export default function LocalInvoicePage() {
     setLines(current => current.map(line => line.rowKey === rowKey ? { ...line, [field]: value } : line));
   }
 
+  function confirmProductPriceOverrides() {
+    const overrides = lines.filter(line => line.productId && line.catalogUnitPrice && validateLocalUnitPrice(line.unitPrice).minor !== validateLocalUnitPrice(line.catalogUnitPrice).minor);
+    if (!overrides.length) return true;
+    if (overrides.some(line => !line.overrideReason?.trim())) {
+      setStatus(""); setError("Add a reason for each invoice-line price that differs from the selected catalog price."); return false;
+    }
+    return window.confirm("This draft contains a product price override. Confirm the override and its recorded reason before continuing?");
+  }
+
   function startNew() {
     setDraftId("");
     setCustomerName("");
@@ -121,7 +154,10 @@ export default function LocalInvoicePage() {
     if (!workspace) { setStatus(""); setError("The local workspace is not ready. Refresh this page and try again."); return; }
     beginBusy(); setError(""); setStatus("Saving shop profile…");
     try {
-      const next = { ...workspace, name: shopName.trim(), address: shopAddress.trim(), phone: shopPhone.trim() };
+      const markup = Number(markupPercent);
+      const incrementMinor = Math.round(Number(roundIncrement) * 100);
+      if (!Number.isFinite(markup) || markup < 0 || markup > 1000 || !Number.isSafeInteger(incrementMinor) || incrementMinor < 1) throw new Error("INVALID_PRICE_SETTINGS");
+      const next = { ...workspace, name: shopName.trim(), address: shopAddress.trim(), phone: shopPhone.trim(), markupBasisPoints: Math.round(markup * 100), priceRoundUpMinor: incrementMinor };
       await saveLocalWorkspace(next);
       setWorkspace(next);
       setError(""); setStatus("Shop profile saved in this browser.");
@@ -134,6 +170,7 @@ export default function LocalInvoicePage() {
     if (busyRef.current) return;
     if (!workspace) { setStatus(""); setError("The local workspace is not ready. Refresh this page and try again."); return; }
     if (!calculation.valid) { setStatus(""); setError("Add an item with a valid quantity and unit price before saving the draft."); return; }
+    if (!confirmProductPriceOverrides()) return;
     beginBusy(); setError(""); setStatus("Saving draft to this browser…");
     let savedLocally = false;
     try {
@@ -151,7 +188,7 @@ export default function LocalInvoicePage() {
         revision: existing?.revision || 1,
         shop: { name: shopName.trim(), address: shopAddress.trim(), phone: shopPhone.trim() },
         customer: { name: customerName.trim(), phone: customerPhone.trim() },
-        lines: lines.map(({ name, quantity, unit, unitPrice }) => ({ name, quantity, unit, unitPrice })),
+        lines: lines.map(({ name, quantity, unit, unitPrice, productId, catalogUnitPrice, overrideReason }) => ({ name, quantity, unit, unitPrice, ...(productId ? { productId, catalogUnitPrice: catalogUnitPrice || unitPrice, ...(overrideReason ? { overrideReason: overrideReason.trim() } : {}) } : {}) })),
         total_minor: calculation.totalMinor,
         pdf_artifact: null,
       };
@@ -224,6 +261,48 @@ export default function LocalInvoicePage() {
     } catch (cause) { setStatus(""); setError(savedLocally
       ? "Product saved locally, but the catalogue could not refresh. Refresh this page to verify it."
       : formatLocalInvoiceFailure("product", cause)); }
+    finally { finishBusy(); }
+  }
+
+  async function recordOpeningStock() {
+    if (busyRef.current) return;
+    if (!workspace || !openingProductId || !openingQuantity.trim() || !openingUnitCost.trim()) { setStatus(""); setError("Choose a product and enter a positive opening quantity and unit cost."); return; }
+    const cost = validateLocalUnitPrice(openingUnitCost);
+    if (!cost.valid) { setStatus(""); setError("Opening unit cost must be positive and use up to 2 decimal places."); return; }
+    beginBusy(); setError(""); setStatus("Recording opening stock…");
+    try {
+      await localFirstStore.recordOpeningStock({ workspaceId: workspace.id, productId: openingProductId, quantity: openingQuantity, unitCostMinor: cost.minor });
+      setOpeningQuantity(""); setOpeningUnitCost(""); await reload(workspace); setError(""); setStatus("Opening stock recorded in the local movement ledger.");
+    } catch (cause) { setStatus(""); setError(formatLocalInvoiceFailure("openingStock", cause)); }
+    finally { finishBusy(); }
+  }
+
+  async function recordReceipt() {
+    if (busyRef.current) return;
+    if (!workspace || receiptLines.some(line => !line.productId || !line.quantity.trim() || !line.unitCost.trim())) { setStatus(""); setError("Choose a product and enter a positive receipt quantity and purchase unit cost for every line."); return; }
+    const normalizedLines = [];
+    for (const line of receiptLines) {
+      const cost = validateLocalUnitPrice(line.unitCost);
+      if (!cost.valid) { setStatus(""); setError("Purchase unit cost must be positive and use up to 2 decimal places."); return; }
+      normalizedLines.push({ id: crypto.randomUUID(), productId: line.productId, quantity: line.quantity, purchaseUnitCostMinor: cost.minor as number });
+    }
+    const directCosts: Array<{ id: string; category: string; amountMinor: number }> = [];
+    for (const [category, value] of [["Freight", receiptFreight], ["Handling", receiptHandling]]) {
+      if (!value.trim()) continue;
+      const parsed = validateLocalUnitPrice(value);
+      if (!parsed.valid) { setStatus(""); setError(`${category} must be a positive amount with up to 2 decimal places.`); return; }
+      directCosts.push({ id: crypto.randomUUID(), category: category.toLowerCase(), amountMinor: parsed.minor as number });
+    }
+    if (receiptOtherCost.trim() || receiptOtherCategory.trim()) {
+      const parsed = validateLocalUnitPrice(receiptOtherCost);
+      if (!receiptOtherCategory.trim() || !parsed.valid) { setStatus(""); setError("Enter a category and a positive amount for the other direct inbound cost."); return; }
+      directCosts.push({ id: crypto.randomUUID(), category: receiptOtherCategory.trim(), amountMinor: parsed.minor as number });
+    }
+    beginBusy(); setError(""); setStatus("Recording purchase receipt…");
+    try {
+      const receipt = await localFirstStore.recordPurchaseReceipt({ workspaceId: workspace.id, lines: normalizedLines, directCosts });
+      setReceiptLines([{ productId: "", quantity: "", unitCost: "" }]); setReceiptFreight(""); setReceiptHandling(""); setReceiptOtherCategory(""); setReceiptOtherCost(""); await reload(workspace); setError(""); setStatus(`Purchase receipt recorded. Purchase value ${formatLocalBDT(receipt.purchaseTotalMinor)}, direct costs ${formatLocalBDT(receipt.directCostTotalMinor)}; stock updated locally.`);
+    } catch (cause) { setStatus(""); setError(formatLocalInvoiceFailure("purchaseReceipt", cause)); }
     finally { finishBusy(); }
   }
 
@@ -304,7 +383,7 @@ export default function LocalInvoicePage() {
   }
 
   function addProductToInvoice(product: Product) {
-    const line = createLine({ name: product.name, quantity: "1", unit: product.unit, unitPrice: product.unitPrice });
+    const line = createLine({ name: product.name, quantity: "1", unit: product.unit, unitPrice: product.unitPrice, productId: product.id, catalogUnitPrice: product.unitPrice });
     invalidatePdf();
     setLines(current => [...current, line]);
     setError(""); setStatus(`${product.name} added to the draft.`);
@@ -314,6 +393,7 @@ export default function LocalInvoicePage() {
     if (busyRef.current) return;
     if (!workspace) { setStatus(""); setError("The local workspace is not ready. Refresh this page and try again."); return; }
     if (!calculation.valid) { setStatus(""); setError("Add an item with a valid quantity and unit price before generating the PDF."); return; }
+    if (!confirmProductPriceOverrides()) return;
     beginBusy(); setError(""); setStatus("Generating A6 PDF…");
     await new Promise<void>(resolve => window.setTimeout(resolve, 0));
     const snapshot = {
@@ -527,6 +607,10 @@ export default function LocalInvoicePage() {
         <label className="text-sm">Address<input className="field mt-1" value={shopAddress} onChange={e=>{setShopAddress(e.target.value);invalidatePdf();}} disabled={busy} /></label>
         <label className="text-sm">Phone<input className="field mt-1" value={shopPhone} onChange={e=>{setShopPhone(e.target.value);invalidatePdf();}} disabled={busy} /></label>
       </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-sm">Markup on landed cost (%)<input className="field mt-1" type="number" min="0" max="1000" step="0.01" value={markupPercent} onChange={e=>setMarkupPercent(e.target.value)} disabled={busy} /></label>
+        <label className="text-sm">Round suggested price up to (BDT)<input className="field mt-1" type="number" min="0.01" step="0.01" value={roundIncrement} onChange={e=>setRoundIncrement(e.target.value)} disabled={busy} /></label>
+      </div>
       <button className="btn-secondary" type="button" onClick={()=>void saveShop()} disabled={busy}>{busy&&status.startsWith("Saving shop profile") ? "Saving…" : "Save shop profile locally"}</button>
     </section>
 
@@ -540,10 +624,14 @@ export default function LocalInvoicePage() {
           <div className="mt-2 grid gap-2 sm:grid-cols-4">
             <input className="field sm:col-span-2" aria-label="Product name" placeholder="Product name" value={productName} onChange={e=>setProductName(e.target.value)} disabled={busy} />
             <input className="field" aria-label="Product unit" placeholder="Unit" value={productUnit} onChange={e=>setProductUnit(e.target.value)} disabled={busy} />
-            <input className="field" aria-label="Product price" type="number" min="0.01" step="0.01" placeholder="Price (BDT)" value={productPrice} onChange={e=>setProductPrice(e.target.value)} disabled={busy} />
+            <input className="field" aria-label="Product price" type="number" min="0.01" step="0.01" placeholder="Chosen catalog price (BDT)" value={productPrice} onChange={e=>setProductPrice(e.target.value)} disabled={busy} />
           </div>
+          <p className="muted text-xs">The catalog price is the shopkeeper&apos;s explicit choice. Cost suggestions never change it automatically.</p>
           <div className="mt-2 flex flex-wrap gap-2"><button className="btn-secondary" type="button" onClick={()=>void saveProduct()} disabled={busy}>{busy&&status.startsWith("Creating product") ? "Creating…" : busy&&status.startsWith("Updating product") ? "Updating…" : productEditId ? "Update Product" : "Create Product"}</button>{productEditId&&<button className="btn-secondary" type="button" onClick={()=>{setProductEditId("");setProductName("");setProductUnit("pc");setProductPrice("");setError("");setStatus("Product edit cancelled.");}} disabled={busy}>Cancel edit</button>}</div>
-          {products.length>0&&<div className="mt-2 space-y-2">{products.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2"><div><strong>{p.name}</strong><p className="text-xs">Unit: {p.unit} · Price: BDT {p.unitPrice}</p></div><div className="flex gap-2"><button className="btn-secondary" type="button" onClick={()=>addProductToInvoice(p)} disabled={busy}>Add to invoice</button><button className="btn-secondary" type="button" onClick={()=>editProduct(p)} disabled={busy}>Edit</button><button className="text-red-600" type="button" onClick={()=>void deleteProduct(p.id)} disabled={busy}>Delete</button></div></div>)}</div>}
+          {products.length>0&&<div className="mt-2 space-y-2">{products.map(p=>{const suggested=productSuggestedPrice(p);return <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2"><div><strong>{p.name}</strong><p className="text-xs">Unit: {p.unit} · Catalog price: BDT {p.unitPrice}</p><p className="text-xs">On hand: {formatInventoryQuantity(p.onHandMilli||0)} {p.unit} · Stock value at landed cost: BDT {formatLocalBDT(p.inventoryValueMinor||0)} · Moving average landed cost: BDT {formatLocalBDT(p.averageUnitCostMinor||0)} per {p.unit}{p.lastPurchaseUnitCostMinor!==null&&p.lastPurchaseUnitCostMinor!==undefined?` · Latest purchase unit cost: BDT ${formatLocalBDT(p.lastPurchaseUnitCostMinor)}`:""}</p>{suggested!==null&&<p className="text-xs">Suggested price: BDT {formatLocalBDT(suggested)} (markup on landed cost; rounded up) <button className="underline" type="button" onClick={()=>{setProductEditId(p.id);setProductName(p.name);setProductUnit(p.unit);setProductPrice((suggested/100).toFixed(2));setStatus("Suggested price copied into the product form. Save it to choose this catalog price.");setError("");}} disabled={busy}>Choose suggestion</button></p>}</div><div className="flex gap-2"><button className="btn-secondary" type="button" onClick={()=>addProductToInvoice(p)} disabled={busy}>Add to invoice</button><button className="btn-secondary" type="button" onClick={()=>editProduct(p)} disabled={busy}>Edit</button><button className="text-red-600" type="button" onClick={()=>void deleteProduct(p.id)} disabled={busy}>Delete</button></div></div>})}</div>}
+          <div className="mt-4 border-t pt-3"><h4 className="font-semibold">Opening stock</h4><p className="muted text-xs">Creates one explicit opening-stock event for a product with no previous stock history.</p><div className="mt-2 grid gap-2 sm:grid-cols-3"><select className="field" aria-label="Opening stock product" value={openingProductId} onChange={e=>setOpeningProductId(e.target.value)} disabled={busy}><option value="">Choose product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input className="field" aria-label="Opening stock quantity" placeholder="Quantity" value={openingQuantity} onChange={e=>setOpeningQuantity(e.target.value)} disabled={busy}/><input className="field" aria-label="Opening stock unit cost" type="number" min="0.01" step="0.01" placeholder="Unit cost (BDT)" value={openingUnitCost} onChange={e=>setOpeningUnitCost(e.target.value)} disabled={busy}/></div><button className="btn-secondary mt-2" type="button" onClick={()=>void recordOpeningStock()} disabled={busy}>Record opening stock</button></div>
+          <div className="mt-4 border-t pt-3"><h4 className="font-semibold">Purchase receipt</h4><p className="muted text-xs">Direct inbound costs are allocated by each line&apos;s extended purchase value. This creates stock movements and recalculates moving weighted average cost.</p>{receiptLines.map((line,index)=><div key={index} className="mt-2 grid gap-2 sm:grid-cols-4"><select className="field" aria-label={`Receipt product ${index+1}`} value={line.productId} onChange={e=>setReceiptLines(current=>current.map((row,i)=>i===index?{...row,productId:e.target.value}:row))} disabled={busy}><option value="">Choose product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input className="field" aria-label={`Receipt quantity ${index+1}`} placeholder="Quantity" value={line.quantity} onChange={e=>setReceiptLines(current=>current.map((row,i)=>i===index?{...row,quantity:e.target.value}:row))} disabled={busy}/><input className="field" aria-label={`Purchase unit cost ${index+1}`} type="number" min="0.01" step="0.01" placeholder="Unit cost (BDT)" value={line.unitCost} onChange={e=>setReceiptLines(current=>current.map((row,i)=>i===index?{...row,unitCost:e.target.value}:row))} disabled={busy}/>{receiptLines.length>1&&<button className="text-red-600" type="button" onClick={()=>setReceiptLines(current=>current.filter((_,i)=>i!==index))} disabled={busy}>Remove receipt line</button>}</div>)}<button className="text-sm underline mt-2" type="button" onClick={()=>setReceiptLines(current=>[...current,{productId:"",quantity:"",unitCost:""}])} disabled={busy}>Add receipt line</button><div className="mt-2 grid gap-2 sm:grid-cols-3"><input className="field" type="number" min="0.01" step="0.01" aria-label="Receipt freight" placeholder="Freight (BDT, optional)" value={receiptFreight} onChange={e=>setReceiptFreight(e.target.value)} disabled={busy}/><input className="field" type="number" min="0.01" step="0.01" aria-label="Receipt handling" placeholder="Handling (BDT, optional)" value={receiptHandling} onChange={e=>setReceiptHandling(e.target.value)} disabled={busy}/><input className="field" aria-label="Other direct cost category" placeholder="Other cost category" value={receiptOtherCategory} onChange={e=>setReceiptOtherCategory(e.target.value)} disabled={busy}/><input className="field" type="number" min="0.01" step="0.01" aria-label="Other direct cost amount" placeholder="Other direct cost (BDT)" value={receiptOtherCost} onChange={e=>setReceiptOtherCost(e.target.value)} disabled={busy}/></div><button className="btn-secondary mt-2" type="button" onClick={()=>void recordReceipt()} disabled={busy}>Record purchase receipt</button></div>
+          {receipts.length>0&&<div className="mt-4 border-t pt-3"><h4 className="font-semibold">Purchase receipt history</h4><div className="mt-2 space-y-2">{receipts.map(receipt=><details key={receipt.id} className="rounded border p-2"><summary className="cursor-pointer text-sm">{new Date(receipt.received_at).toLocaleString()} · Purchase BDT {formatLocalBDT(receipt.purchaseTotalMinor)} · Direct costs BDT {formatLocalBDT(receipt.directCostTotalMinor)}</summary><div className="mt-2 space-y-2 text-xs"><p>Allocation: proportional to extended purchase value. Direct-cost total reconciles to the receipt pool.</p>{receipt.directCosts.map(cost=><p key={cost.id}>{cost.category}: BDT {formatLocalBDT(cost.amountMinor)}</p>)}{receipt.lines.map(line=><p key={line.id}>{line.productName}: {formatInventoryQuantity(line.quantityMilli)} {line.unit} × BDT {formatLocalBDT(line.purchaseUnitCostMinor)} purchase unit cost = BDT {formatLocalBDT(line.purchaseAmountMinor)} purchase value + BDT {formatLocalBDT(line.allocatedDirectCostMinor)} allocated inbound cost = BDT {formatLocalBDT(line.landedCostMinor)} landed cost</p>)}</div></details>)}</div></div>}
         </div>
         <div className="border-t pt-3"><h3 className="font-semibold">Customer catalogue</h3>
           <div className="mt-2 grid gap-2 sm:grid-cols-3"><input className="field" aria-label="Customer catalogue name" placeholder="Customer name" value={customerFormName} onChange={e=>setCustomerFormName(e.target.value)} disabled={busy} /><input className="field" aria-label="Customer catalogue phone" placeholder="Phone (optional)" value={customerFormPhone} onChange={e=>setCustomerFormPhone(e.target.value)} disabled={busy} /><button className="btn-secondary" type="button" onClick={()=>void saveCustomer()} disabled={busy}>{busy&&status.startsWith("Creating customer") ? "Creating…" : busy&&status.startsWith("Updating customer") ? "Updating…" : customerEditId ? "Update Customer" : "Create Customer"}</button></div>
@@ -554,6 +642,7 @@ export default function LocalInvoicePage() {
           {lines.map((line,index)=><div key={line.rowKey} data-testid="local-invoice-line" className="mt-3 rounded-lg border p-3 space-y-2">
             <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Item<input className="field mt-1" value={line.name} onChange={e=>updateLine(line.rowKey,"name",e.target.value)} disabled={busy} /></label><label className="text-sm">Unit<input className="field mt-1" value={line.unit} onChange={e=>updateLine(line.rowKey,"unit",e.target.value)} disabled={busy} /></label></div>
             <div className="grid grid-cols-2 gap-2"><label className="text-sm">Quantity<input className="field mt-1" type="number" min="0.001" step="0.001" value={line.quantity} onChange={e=>updateLine(line.rowKey,"quantity",e.target.value)} disabled={busy} /></label><label className="text-sm">Unit price (BDT)<input className="field mt-1" type="number" min="0.01" step="0.01" value={line.unitPrice} onChange={e=>updateLine(line.rowKey,"unitPrice",e.target.value)} disabled={busy} /></label></div>
+            {line.productId&&validateLocalUnitPrice(line.unitPrice).minor!==validateLocalUnitPrice(line.catalogUnitPrice).minor&&<label className="block text-sm">Price override reason<input className="field mt-1" value={line.overrideReason||""} onChange={e=>updateLine(line.rowKey,"overrideReason",e.target.value)} placeholder="Why does this line differ from the catalog price?" disabled={busy}/></label>}
             <div className="flex items-center justify-between text-sm"><span>Line total: {calculation.valid?formatLocalBDT(calculation.lineTotalsMinor[index]):"—"}</span>{lines.length>1&&<button className="text-red-600" type="button" onClick={()=>{invalidatePdf();setLines(current=>removeLocalInvoiceLine(current,line.rowKey));setError("");setStatus("Invoice line removed.");}} disabled={busy}>Remove</button>}</div>
           </div>)}
         </div>

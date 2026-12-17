@@ -12,6 +12,8 @@ const files = {
         "../../src/lib/local-first-store.mjs",
     "/local-first-invoice.mjs":
         "../../src/lib/local-first-invoice.mjs",
+    "/local-inventory-domain.mjs":
+        "../../src/lib/local-inventory-domain.mjs",
     "/historical-backup-fixtures.mjs":
         "../../tests/fixtures/historical-backup-fixtures.mjs"
 };

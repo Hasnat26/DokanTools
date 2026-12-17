@@ -47,6 +47,16 @@ test("draft is local, total-only and has no issued state", () => {
   for (const prohibited of ["discount", "tax", "paid", "due"]) assert.equal(prohibited in draft, false);
 });
 
+test("draft invoice lines retain selected catalog price and an explicit override reason", () => {
+  const draft = createLocalInvoiceDraft({ workspaceId: "workspace-1", id: "snapshot-1", shop: {}, customer: {}, lines: [{
+    name: "Synthetic item", quantity: "1", unit: "pc", unitPrice: "12.00", productId: "product-1", catalogUnitPrice: "10.00", overrideReason: "One-time negotiated price",
+  }] });
+  assert.deepEqual(draft.lines[0], { name: "Synthetic item", quantity: "1", unit: "pc", unitPrice: "12.00", productId: "product-1", catalogUnitPrice: "10.00", overrideReason: "One-time negotiated price" });
+  assert.throws(() => createLocalInvoiceDraft({ workspaceId: "workspace-1", id: "snapshot-2", shop: {}, customer: {}, lines: [{
+    name: "Synthetic item", quantity: "1", unit: "pc", unitPrice: "12.00", productId: "product-1", catalogUnitPrice: "10.00",
+  }] }), /PRICE_OVERRIDE_REASON_REQUIRED/);
+});
+
 test("fingerprint changes when invoice content changes", () => {
   const invoice = { shop: {}, customer: {}, lines: [{ name: "A", quantity: "1", unitPrice: "2" }], total_minor: 200 };
   const first = invoiceContentFingerprint(invoice);

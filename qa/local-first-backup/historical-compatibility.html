@@ -33,14 +33,14 @@ button.onclick = async () => {
     value !== null && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
   const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
   const dbOpen = () => new Promise((resolve, reject) => {
-    const req = indexedDB.open("dokantools-local-first", 1);
+    const req = indexedDB.open("dokantools-local-first", 2);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
   const persistedState = async () => {
     const db = await dbOpen();
     try {
-      const names = ["workspace", "invoices", "products", "customers"];
+      const names = ["workspace", "invoices", "products", "customers", "purchaseReceipts", "stockMovements"];
       const tx = db.transaction(names, "readonly");
       const done = new Promise((resolve, reject) => {
         tx.oncomplete = resolve; tx.onabort = tx.onerror = () => reject(tx.error);

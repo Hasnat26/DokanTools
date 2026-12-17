@@ -1,3 +1,5 @@
+import { calculateReceiptCostAllocation } from "./local-inventory-domain.mjs";
+
 const toMinor = value => {
   const text = String(value ?? "").trim();
   if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(text)) return null;
@@ -54,6 +56,12 @@ export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, id
   if (!workspaceId || !id) throw new Error("WORKSPACE_AND_INVOICE_ID_REQUIRED");
   const calculation = calculateLocalInvoice(lines);
   if (!calculation.valid) throw new Error(calculation.reason);
+  if (lines.some(line => line.productId && !validateLocalUnitPrice(line.catalogUnitPrice).valid)) throw new Error("INVALID_CATALOG_PRICE_SNAPSHOT");
+  if (lines.some(line => line.productId && line.catalogUnitPrice &&
+      validateLocalUnitPrice(line.catalogUnitPrice).minor !== validateLocalUnitPrice(line.unitPrice).minor &&
+      !String(line.overrideReason || "").trim())) {
+    throw new Error("PRICE_OVERRIDE_REASON_REQUIRED");
+  }
   const now = new Date().toISOString();
   return {
     id,
@@ -77,6 +85,9 @@ export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, id
       quantity: String(line.quantity),
       unit: String(line.unit ?? "").trim(),
       unitPrice: String(line.unitPrice),
+      ...(typeof line.productId === "string" && line.productId ? { productId: line.productId } : {}),
+      ...(typeof line.catalogUnitPrice === "string" && line.catalogUnitPrice ? { catalogUnitPrice: line.catalogUnitPrice } : {}),
+      ...(typeof line.overrideReason === "string" && line.overrideReason.trim() ? { overrideReason: line.overrideReason.trim() } : {}),
     })),
     total_minor: calculation.totalMinor,
     pdf_artifact: null,
@@ -101,18 +112,22 @@ export function validateLocalBackup(backup) {
     value !== null && typeof value === "object" &&
     !Array.isArray(value);
 
-  if (!object(backup) || backup.schemaVersion !== 1 ||
+  if (!object(backup) || ![1, 2].includes(backup.schemaVersion) ||
       !object(backup.workspace) ||
       !nonEmpty(backup.workspace.id) ||
       backup.workspace.id === "active" ||
       !object(backup.data) ||
       !Array.isArray(backup.data.invoices) ||
       !Array.isArray(backup.data.products) ||
-      !Array.isArray(backup.data.customers)) {
+      !Array.isArray(backup.data.customers) ||
+      (backup.schemaVersion === 2 && (!Array.isArray(backup.data.purchaseReceipts) || !Array.isArray(backup.data.stockMovements)))) {
     throw new Error("INVALID_BACKUP_FORMAT");
   }
 
-  for (const storeName of ["invoices", "products", "customers"]) {
+  const stores = backup.schemaVersion === 2
+    ? ["invoices", "products", "customers", "purchaseReceipts", "stockMovements"]
+    : ["invoices", "products", "customers"];
+  for (const storeName of stores) {
     const ids = new Set();
 
     for (const record of backup.data[storeName]) {
@@ -154,7 +169,10 @@ export function validateLocalBackup(backup) {
               nonEmpty(line.name) &&
               typeof line.quantity === "string" &&
               typeof line.unit === "string" &&
-              typeof line.unitPrice === "string") ||
+              typeof line.unitPrice === "string" &&
+              (line.productId === undefined || (nonEmpty(line.productId) && validateLocalUnitPrice(line.catalogUnitPrice).valid)) &&
+              (line.catalogUnitPrice === undefined || validateLocalUnitPrice(line.catalogUnitPrice).valid) &&
+              (!(line.productId && line.catalogUnitPrice && validateLocalUnitPrice(line.catalogUnitPrice).minor !== validateLocalUnitPrice(line.unitPrice).minor) || nonEmpty(line.overrideReason))) ||
             !Number.isSafeInteger(record.total_minor)) {
           throw new Error("INVALID_BACKUP_INVOICE");
         }
@@ -167,6 +185,66 @@ export function validateLocalBackup(backup) {
           throw new Error("INVALID_BACKUP_INVOICE");
         }
       }
+
+      if (storeName === "stockMovements") {
+        if (!nonEmpty(record.product_id) || !nonEmpty(record.event_type) || !nonEmpty(record.event_id) ||
+            !["opening_stock", "purchase_receipt"].includes(record.event_type) ||
+            !Number.isSafeInteger(record.quantityDeltaMilli) || record.quantityDeltaMilli <= 0 ||
+            !Number.isSafeInteger(record.valueDeltaMinor) || record.valueDeltaMinor <= 0 || !nonEmpty(record.unit) ||
+            !nonEmpty(record.effective_at) || !nonEmpty(record.recorded_at)) throw new Error("INVALID_BACKUP_STOCK_MOVEMENT");
+      }
+
+      if (storeName === "purchaseReceipts") {
+        if (!Array.isArray(record.lines) || !nonEmpty(record.received_at) || record.currency !== "BDT" || record.allocationMethod !== "extended_purchase_value" || !Array.isArray(record.directCosts) ||
+            !Number.isSafeInteger(record.purchaseTotalMinor) || record.purchaseTotalMinor <= 0 ||
+            !Number.isSafeInteger(record.directCostTotalMinor) || record.directCostTotalMinor < 0 ||
+            !record.lines.length || !record.lines.every(line => object(line) && nonEmpty(line.id) && nonEmpty(line.productId) &&
+              nonEmpty(line.productName) && nonEmpty(line.unit) && Number.isSafeInteger(line.quantityMilli) && line.quantityMilli > 0 &&
+              Number.isSafeInteger(line.purchaseUnitCostMinor) && line.purchaseUnitCostMinor > 0 &&
+              Number.isSafeInteger(line.purchaseAmountMinor) && line.purchaseAmountMinor > 0 &&
+              Number.isSafeInteger(line.allocatedDirectCostMinor) && line.allocatedDirectCostMinor >= 0 &&
+              line.landedCostMinor === line.purchaseAmountMinor + line.allocatedDirectCostMinor) ||
+            record.lines.reduce((sum, line) => sum + line.purchaseAmountMinor, 0) !== record.purchaseTotalMinor ||
+            record.lines.reduce((sum, line) => sum + line.allocatedDirectCostMinor, 0) !== record.directCostTotalMinor ||
+            !record.directCosts.every(cost => object(cost) && nonEmpty(cost.id) && nonEmpty(cost.category) && Number.isSafeInteger(cost.amountMinor) && cost.amountMinor > 0) ||
+            record.directCosts.reduce((sum, cost) => sum + cost.amountMinor, 0) !== record.directCostTotalMinor ||
+            record.directCosts.some(cost => cost.allocationBasis !== "extended_purchase_value")) throw new Error("INVALID_BACKUP_PURCHASE_RECEIPT");
+        try {
+          const calculated = calculateReceiptCostAllocation(record.lines.map(line => ({ id: line.id, productId: line.productId, quantity: String(line.quantityMilli / 1000), purchaseUnitCostMinor: line.purchaseUnitCostMinor })), record.directCosts);
+          if (calculated.purchaseTotalMinor !== record.purchaseTotalMinor || calculated.directCostTotalMinor !== record.directCostTotalMinor ||
+              calculated.lines.some((line, index) => line.purchaseAmountMinor !== record.lines[index].purchaseAmountMinor || line.allocatedDirectCostMinor !== record.lines[index].allocatedDirectCostMinor || line.landedCostMinor !== record.lines[index].landedCostMinor)) throw new Error("INVALID_BACKUP_PURCHASE_RECEIPT");
+        } catch { throw new Error("INVALID_BACKUP_PURCHASE_RECEIPT"); }
+      }
+    }
+  }
+
+  if (backup.schemaVersion === 2) {
+    const products = new Map(backup.data.products.map(product => [product.id, product]));
+    const receipts = new Map(backup.data.purchaseReceipts.map(receipt => [receipt.id, receipt]));
+    const openedProducts = new Set();
+    for (const receipt of backup.data.purchaseReceipts) {
+      if (receipt.lines.some(line => !products.has(line.productId))) throw new Error("INVALID_BACKUP_PURCHASE_RECEIPT");
+      const receiptProductIds = receipt.lines.map(line => line.productId);
+      const receiptLineIds = receipt.lines.map(line => line.id);
+      if (new Set(receiptProductIds).size !== receiptProductIds.length || new Set(receiptLineIds).size !== receiptLineIds.length) throw new Error("INVALID_BACKUP_PURCHASE_RECEIPT");
+    }
+    for (const movement of backup.data.stockMovements) {
+      if (movement.event_type === "opening_stock") {
+        if (openedProducts.has(movement.product_id)) throw new Error("INVALID_BACKUP_STOCK_MOVEMENT");
+        openedProducts.add(movement.product_id);
+      }
+      if (!products.has(movement.product_id) ||
+          (movement.event_type === "purchase_receipt" && !receipts.has(movement.event_id)) ||
+          (movement.event_type === "opening_stock" && movement.quantityDeltaMilli <= 0)) {
+        throw new Error("INVALID_BACKUP_STOCK_MOVEMENT");
+      }
+    }
+    for (const receipt of backup.data.purchaseReceipts) {
+      for (const line of receipt.lines) {
+        const movement = backup.data.stockMovements.find(item => item.event_type === "purchase_receipt" && item.event_id === receipt.id && item.product_id === line.productId && item.receipt_line_id === line.id);
+        if (!movement || movement.quantityDeltaMilli !== line.quantityMilli || movement.valueDeltaMinor !== line.landedCostMinor || movement.unit !== line.unit) throw new Error("INVALID_BACKUP_PURCHASE_RECEIPT");
+      }
+      if (backup.data.stockMovements.filter(item => item.event_type === "purchase_receipt" && item.event_id === receipt.id).length !== receipt.lines.length) throw new Error("INVALID_BACKUP_PURCHASE_RECEIPT");
     }
   }
 

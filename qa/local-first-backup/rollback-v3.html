@@ -345,7 +345,7 @@ button.onclick = async () => {
         const persistedState = async () => {
             const db = await new Promise((resolve, reject) => {
                 const req = indexedDB.open(
-                    "dokantools-local-first", 1
+                    "dokantools-local-first", 2
                 );
 
                 req.onsuccess = () => resolve(req.result);
@@ -357,7 +357,9 @@ button.onclick = async () => {
                     "workspace",
                     "invoices",
                     "products",
-                    "customers"
+                    "customers",
+                    "purchaseReceipts",
+                    "stockMovements"
                 ];
 
                 const tx = db.transaction(names, "readonly");

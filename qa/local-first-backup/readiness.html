@@ -99,14 +99,14 @@ button.onclick = async () => {
         const backup =
             await localFirstStore.exportBackup(recovered);
 
-        if (backup.schemaVersion !== 1 ||
+        if (backup.schemaVersion !== 2 ||
             backup.workspace.id !== recovered.id ||
             backup.workspace.name !== synthetic.name) {
             throw new Error("Backup export mismatch");
         }
 
         for (const key of [
-            "products", "customers", "invoices"
+            "products", "customers", "invoices", "purchaseReceipts", "stockMovements"
         ]) {
             if (!Array.isArray(backup.data[key]) ||
                 backup.data[key].length !== 0) {
