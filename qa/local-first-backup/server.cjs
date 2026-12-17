@@ -7,10 +7,13 @@ const files = {
     "/index.html": "index.html",
     "/readiness.html": "readiness.html",
     "/rollback-v3.html": "rollback-v3.html",
+    "/historical-compatibility.html": "historical-compatibility.html",
     "/local-first-store.mjs":
         "../../src/lib/local-first-store.mjs",
     "/local-first-invoice.mjs":
-        "../../src/lib/local-first-invoice.mjs"
+        "../../src/lib/local-first-invoice.mjs",
+    "/historical-backup-fixtures.mjs":
+        "../../tests/fixtures/historical-backup-fixtures.mjs"
 };
 
 const server = http.createServer((req, res) => {
@@ -47,6 +50,7 @@ server.listen(0, "127.0.0.1", () => {
     console.log("Regression: " + base + "/");
     console.log("Readiness: " + base + "/readiness.html");
     console.log("Rollback R3: " + base + "/rollback-v3.html");
+    console.log("Historical R4: " + base + "/historical-compatibility.html");
     console.log("Use a fresh server origin for each test.");
     console.log("Press Ctrl+C to stop.");
 });

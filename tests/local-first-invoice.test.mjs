@@ -2,6 +2,10 @@ import test from "node:test";
 import { assertLocalWorkspaceOwnership } from "../src/lib/local-first-store.mjs";
 import assert from "node:assert/strict";
 import {
+  makeHistoricalBillingAdjustedBackup,
+  makeHistoricalV1AdditiveBackup,
+} from "./fixtures/historical-backup-fixtures.mjs";
+import {
   calculateLocalInvoice,
   createLocalInvoiceDraft,
   formatLocalBDT,
@@ -137,6 +141,25 @@ function makeValidIntegrityBackup() {
 
 test("DT-002 accepts a valid local backup", () => {
   assert.equal(validateLocalBackup(makeValidIntegrityBackup()), true);
+});
+
+test("DT-B01-QA-R4 accepts verified historical v1 additive fields", () => {
+  const backup = makeHistoricalV1AdditiveBackup();
+  assert.equal(validateLocalBackup(backup), true);
+  assert.equal(backup.schemaVersion, 1);
+  assert.equal(backup.workspace.settings_version, 3);
+  assert.equal(backup.data.invoices[0].invoice_number, "INV-000007");
+  assert.deepEqual(Object.keys(backup.data.invoices[0].billing).sort(),
+    ["discount", "service_rate", "tax_id", "vat_rate"]);
+  assert.deepEqual(Object.keys(backup.data.invoices[0].payment).sort(),
+    ["method", "paid", "txn_id"]);
+});
+
+test("DT-B01-QA-R4 rejects historical billing-adjusted total with exact code", () => {
+  assert.throws(
+    () => validateLocalBackup(makeHistoricalBillingAdjustedBackup()),
+    error => error instanceof Error && error.message === "INVALID_BACKUP_INVOICE"
+  );
 });
 
 test("DT-002 rejects invalid backup product prices", () => {
