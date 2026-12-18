@@ -31,7 +31,7 @@ const errorText:Record<string,string>={
 };
 export default function DraftMemoPage(){
  const router=useRouter();const printRef=useRef<HTMLElement|null>(null);
- const [owner,setOwner]=useState("");const [shop,setShop]=useState<Shop|null>(null);const [billQr,setBillQr]=useState("");
+ const [owner,setOwner]=useState("");const [shop,setShop]=useState<Shop|null>(null);const currencyCode=shop?.currency_code??"BDT";const [billQr,setBillQr]=useState("");
  const [products,setProducts]=useState<Product[]>([]);const [lines,setLines]=useState<Line[]>([]);
  const [drafts,setDrafts]=useState<DraftMemo[]>([]);const [editing,setEditing]=useState<string|null>(null);
  const [options,setOptions]=useState<Options>({...DEFAULT_OPTIONS});
@@ -52,6 +52,7 @@ export default function DraftMemoPage(){
  },[router]);
  useEffect(()=>{document.title="DokanTools Bill Memo";void load();},[load]);
  useEffect(()=>{let active=true;if(!shop){setBillQr("");return;}const target=getShopQrDestination(shop,window.location.origin);if(!target){setBillQr("");return;}void QRCode.toDataURL(target,{width:320,margin:1,errorCorrectionLevel:"M"}).then(data=>{if(active)setBillQr(data);}).catch(()=>{if(active)setBillQr("");});return()=>{active=false;};},[shop]);
+ const pdfMoney=(minor:number)=>`${currencyCode} ${money(minor)}`;
  const result=useMemo(()=>calculateDraftMemo(lines,options),[lines,options]);
  const add=(productId:string)=>{setPdfFile(null);setPdfStatus("");const product=products.find(item=>item.id===productId);if(!product)return;if(/[\u0980-\u09FF]/.test(`${product.name} ${product.unit}`)){setError("The printed bill is English-only. Use English product name and unit before adding it to the bill.");return;}setLines(current=>[...current,{product_id:product.id,item_name:product.name,unit:product.unit,quantity:"1",unit_price:Number(product.sale_price||0).toFixed(2)}]);setSaved(false);setError("");};
  const changeLine=(index:number,key:keyof Line,value:string)=>{setPdfFile(null);setPdfStatus("");setLines(current=>current.map((line,i)=>i===index?{...line,[key]:value}:line));setSaved(false);};
@@ -93,8 +94,8 @@ export default function DraftMemoPage(){
    }
    const pdf=createDraftMemoPdf({
     shop:{name:shop.shop_name,owner:shop.owner_name||"",address:shop.address||"",phone:shop.phone||"",mapUrl:shop.map_link&&validateGoogleMapsUrl(shop.map_link)||""},
-    lines:lines.map((line,index)=>({name:line.item_name,quantity:line.quantity,unit:line.unit,unitPrice:money(Math.round(Number(line.unit_price)*100)),lineTotal:money(result.lineTotals[index]||0)})),
-    totals:{subtotal:money(result.subtotalMinor),discount:options.discountEnabled?money(result.discountMinor):null,tax:options.taxEnabled?money(result.taxMinor):null,taxLabel:options.taxEnabled?"VAT / Tax ("+options.taxRate+"%)":null,grandTotal:money(result.grandTotalMinor),paid:options.paidEnabled?money(result.paidMinor):null,due:options.paidEnabled?money(result.dueMinor):null},
+    lines:lines.map((line,index)=>({name:line.item_name,quantity:line.quantity,unit:line.unit,unitPrice:pdfMoney(Math.round(Number(line.unit_price)*100)),lineTotal:pdfMoney(result.lineTotals[index]||0)})),
+    totals:{subtotal:pdfMoney(result.subtotalMinor),discount:options.discountEnabled?pdfMoney(result.discountMinor):null,tax:options.taxEnabled?pdfMoney(result.taxMinor):null,taxLabel:options.taxEnabled?"VAT / Tax ("+options.taxRate+"%)":null,grandTotal:pdfMoney(result.grandTotalMinor),paid:options.paidEnabled?pdfMoney(result.paidMinor):null,due:options.paidEnabled?pdfMoney(result.dueMinor):null},
     qrDataUrl:billQr||"",logoDataUrl
    });
    const blob=pdf.output("blob");
@@ -139,7 +140,7 @@ export default function DraftMemoPage(){
     <div className="flex justify-between items-center"><h2 className="font-bold">Products and quantities</h2><button className="btn-secondary" type="button" onClick={fresh}>New bill</button></div>
     <label className="block text-sm">Add catalogue product
      <select className="field mt-1" aria-label="Add catalogue product" value="" onChange={event=>add(event.target.value)}>
-      <option value="" disabled>Select product…</option>{products.map(product=><option key={product.id} value={product.id}>{product.name} · {product.unit} · BDT {money(Math.round(Number(product.sale_price||0)*100))}</option>)}
+      <option value="" disabled>Select product…</option>{products.map(product=><option key={product.id} value={product.id}>{product.name} · {product.unit} · {currencyCode} {money(Math.round(Number(product.sale_price||0)*100))}</option>)}
      </select>
     </label>
     {lines.map((line,index)=><article key={index} className="rounded border p-3 space-y-2" data-testid="bill-line">
@@ -148,7 +149,7 @@ export default function DraftMemoPage(){
       <label>Quantity<input aria-label="Quantity" className="field" type="number" min="0.001" step="0.001" value={line.quantity} onChange={event=>changeLine(index,"quantity",event.target.value)}/></label>
       <label>Unit price (BDT)<input aria-label="Unit price" className="field" type="number" min="0" step="0.01" value={line.unit_price} onChange={event=>changeLine(index,"unit_price",event.target.value)}/></label>
      </div>
-     <div className="text-right font-semibold" data-testid="line-total">Line total: BDT {result.valid?money(result.lineTotals[index]||0):"—"}</div>
+     <div className="text-right font-semibold" data-testid="line-total">Line total: {currencyCode} {result.valid?money(result.lineTotals[index]||0):"—"}</div>
     </article>)}
     <section className="border-t pt-3 space-y-3" aria-label="Optional adjustments">
      <h3 className="font-semibold">Optional billing fields</h3>
@@ -166,11 +167,11 @@ export default function DraftMemoPage(){
      </div>
     </section>
     <section className="border-t pt-3 space-y-1" aria-label="Bill totals" data-testid="bill-totals">
-     <div className="flex justify-between"><span>Subtotal</span><span data-testid="subtotal">BDT {result.valid?money(result.subtotalMinor):"—"}</span></div>
-     {options.discountEnabled&&<div className="flex justify-between"><span>Discount</span><span data-testid="discount">− BDT {result.valid?money(result.discountMinor):"—"}</span></div>}
-     {options.taxEnabled&&<div className="flex justify-between"><span>VAT / Tax ({options.taxRate}%)</span><span data-testid="tax">BDT {result.valid?money(result.taxMinor):"—"}</span></div>}
-     <div className="flex justify-between border-t pt-2 font-bold text-lg"><span>Grand Total</span><span data-testid="grand-total">BDT {result.valid?money(result.grandTotalMinor):"—"}</span></div>
-     {options.paidEnabled&&<><div className="flex justify-between"><span>Paid</span><span data-testid="paid">BDT {result.valid?money(result.paidMinor):"—"}</span></div><div className="flex justify-between font-semibold"><span>Due</span><span data-testid="due">BDT {result.valid?money(result.dueMinor):"—"}</span></div></>}
+     <div className="flex justify-between"><span>Subtotal</span><span data-testid="subtotal">{currencyCode} {result.valid?money(result.subtotalMinor):"—"}</span></div>
+     {options.discountEnabled&&<div className="flex justify-between"><span>Discount</span><span data-testid="discount">− {currencyCode} {result.valid?money(result.discountMinor):"—"}</span></div>}
+     {options.taxEnabled&&<div className="flex justify-between"><span>VAT / Tax ({options.taxRate}%)</span><span data-testid="tax">{currencyCode} {result.valid?money(result.taxMinor):"—"}</span></div>}
+     <div className="flex justify-between border-t pt-2 font-bold text-lg"><span>Grand Total</span><span data-testid="grand-total">{currencyCode} {result.valid?money(result.grandTotalMinor):"—"}</span></div>
+     {options.paidEnabled&&<><div className="flex justify-between"><span>Paid</span><span data-testid="paid">{currencyCode} {result.valid?money(result.paidMinor):"—"}</span></div><div className="flex justify-between font-semibold"><span>Due</span><span data-testid="due">{currencyCode} {result.valid?money(result.dueMinor):"—"}</span></div></>}
      {invalidReason&&<p role="alert" className="text-sm text-red-700">{invalidReason}</p>}
     </section>
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
@@ -185,11 +186,11 @@ export default function DraftMemoPage(){
    <table><thead><tr><th>Product</th><th>Qty</th><th>Unit Price (BDT)</th><th>Line Total (BDT)</th></tr></thead>
     <tbody>{lines.map((line,index)=><tr key={index}><td>{line.item_name}</td><td>{line.quantity} {line.unit}</td><td>{money(Math.round(Number(line.unit_price)*100))}</td><td>{result.valid?money(result.lineTotals[index]||0):"—"}</td></tr>)}</tbody>
    </table>
-   <div className="print-totals"><div><span>Subtotal</span><span>BDT {result.valid?money(result.subtotalMinor):"—"}</span></div>
-    {options.discountEnabled&&<div><span>Discount</span><span>− BDT {result.valid?money(result.discountMinor):"—"}</span></div>}
-    {options.taxEnabled&&<div><span>VAT / Tax ({options.taxRate}%)</span><span>BDT {result.valid?money(result.taxMinor):"—"}</span></div>}
-    <div className="print-grand"><span>Grand Total</span><span>BDT {result.valid?money(result.grandTotalMinor):"—"}</span></div>
-    {options.paidEnabled&&<><div><span>Paid</span><span>BDT {result.valid?money(result.paidMinor):"—"}</span></div><div><span>Due</span><span>BDT {result.valid?money(result.dueMinor):"—"}</span></div></>}
+   <div className="print-totals"><div><span>Subtotal</span><span>{currencyCode} {result.valid?money(result.subtotalMinor):"—"}</span></div>
+    {options.discountEnabled&&<div><span>Discount</span><span>− {currencyCode} {result.valid?money(result.discountMinor):"—"}</span></div>}
+    {options.taxEnabled&&<div><span>VAT / Tax ({options.taxRate}%)</span><span>{currencyCode} {result.valid?money(result.taxMinor):"—"}</span></div>}
+    <div className="print-grand"><span>Grand Total</span><span>{currencyCode} {result.valid?money(result.grandTotalMinor):"—"}</span></div>
+    {options.paidEnabled&&<><div><span>Paid</span><span>{currencyCode} {result.valid?money(result.paidMinor):"—"}</span></div><div><span>Due</span><span>{currencyCode} {result.valid?money(result.dueMinor):"—"}</span></div></>}
    </div>
    {billQr&&<div className="shop-qr-footer"><img data-testid="shop-bill-qr" className="shop-bill-qr" src={billQr} alt="Shop location or public profile QR code"/><p>{shop?.map_link&&validateGoogleMapsUrl(shop.map_link)?"Scan for shop location":"Scan to visit shop profile"}</p></div>}<p className="print-footer">DRAFT ONLY — NOT AN ISSUED INVOICE. Thank you for your business.</p>
   </section>

@@ -1,0 +1,6 @@
+# GitHub language statistics (Linguist).
+# The SQL schema and migrations are larger than the app code, so GitHub
+# listed the repository as PLpgSQL. Leave SQL out of the language bar so
+# the main language shows as TypeScript. The SQL files are unchanged and
+# still shown, diffed and searchable as normal.
+*.sql linguist-detectable=false

@@ -12,7 +12,7 @@ export default function Home() {
   return <div>
     <section className="bg-gradient-to-b from-brand-50 to-slate-50">
       <div className="container-page grid gap-10 py-16 md:grid-cols-2 md:items-center md:py-24">
-        <div><span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-brand-700 shadow-sm">For independent retailers worldwide · Bangladesh is an initial market</span>
+        <div><span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-brand-700 shadow-sm">For independent retailers worldwide</span>
           <h1 className="mt-5 text-4xl font-black leading-tight md:text-5xl">A clearer day at the shop, <span className="text-brand-700">wherever you trade</span></h1>
           <p className="mt-5 max-w-xl text-lg leading-8 text-slate-600">Manage products, stock costs, local invoice drafts, and operating expenses with tools designed for small retail businesses.</p>
           <div className="mt-7 flex flex-wrap gap-3"><Link className="btn-primary" href="/local-invoice/">Open local shop workspace</Link><Link className="btn-secondary" href="/#features">Explore current scope</Link></div>

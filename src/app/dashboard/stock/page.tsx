@@ -3,7 +3,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase, Shop } from "@/lib/supabase";
-import { money, todayIso } from "@/lib/utils";
+import { money as formatMoney, todayIso } from "@/lib/utils";
 import { normalizeProductName } from "@/lib/reliability-core.mjs";
 import { inventoryLinkedProductMutationReason } from "@/lib/catalog-stock-guard.mjs";
 import { PRODUCT_PRESETS } from "@/lib/product-presets";
@@ -13,7 +13,7 @@ type Product={id:string;name:string;unit:string;purchase_price:number;sale_price
 type Stock={id:string;name:string;unit:string;purchase_price:number;sale_price:number;price:number;qty:number;expiry_date:string|null;sort_order:number;is_public?:boolean};
 const UNITS=["pcs","piece","kg","gram","liter","milliliter","pack","strip","bottle","box","plate","cup","bowl","service","dozen","meter","other"];
 export default function StockPage(){
- const [shop,setShop]=useState<Shop|null>(null);const [items,setItems]=useState<Stock[]>([]);const [catalog,setCatalog]=useState<Product[]>([]);const [categories,setCategories]=useState<Category[]>([]);const [categoryName,setCategoryName]=useState("");const [catalogSaved,setCatalogSaved]=useState<Record<string,{name:string;unit:string}>>({});
+ const [shop,setShop]=useState<Shop|null>(null);const currencyCode=shop?.currency_code??"BDT";const money=(value:number|string|null|undefined)=>formatMoney(value,currencyCode);const [items,setItems]=useState<Stock[]>([]);const [catalog,setCatalog]=useState<Product[]>([]);const [categories,setCategories]=useState<Category[]>([]);const [categoryName,setCategoryName]=useState("");const [catalogSaved,setCatalogSaved]=useState<Record<string,{name:string;unit:string}>>({});
  const [name,setName]=useState("");const [unit,setUnit]=useState("pcs");const [purchase,setPurchase]=useState("0");const [sale,setSale]=useState("0");const [qty,setQty]=useState("0");const [catalogName,setCatalogName]=useState("");const [catalogCategory,setCatalogCategory]=useState("");const [catalogUnit,setCatalogUnit]=useState("pcs");const [catalogPurchase,setCatalogPurchase]=useState("0");const [catalogSale,setCatalogSale]=useState("0");const [expiry,setExpiry]=useState("");const [error,setError]=useState("");const [busy,setBusy]=useState(false);const createRequestId=useRef<string>("");const router=useRouter();
  const load=useCallback(async()=>{const {data:{user}}=await supabase.auth.getUser();if(!user){router.replace("/login");return;}const {data:s}=await supabase.from("shops").select("*").eq("user_id",user.id).limit(1).maybeSingle();if(!s){router.replace("/dashboard");return;}setShop(s as Shop);const [st,cat,cats]=await Promise.all([supabase.from("stock_items").select("*").eq("shop_id",s.id).order("sort_order").order("name"),supabase.from("item_catalog").select("*").eq("shop_id",s.id).order("sort_order").order("name"),supabase.from("item_categories").select("*").eq("shop_id",s.id).order("sort_order").order("name")]);setItems((st.data||[]) as Stock[]);const catalogItems=(cat.data||[]) as Product[];setCatalog(catalogItems);setCategories((cats.data||[]) as Category[]);setCatalogSaved(Object.fromEntries(catalogItems.map(p=>[p.id,{name:p.name,unit:p.unit}])));},[router]);
  useEffect(()=>{void load();},[load]);

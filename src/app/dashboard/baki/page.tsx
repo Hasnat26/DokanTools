@@ -3,7 +3,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase, Shop } from "@/lib/supabase";
-import { money, normalizeBdPhone } from "@/lib/utils";
+import { money as formatMoney, normalizeBdPhone } from "@/lib/utils";
 
 type Customer={id:string;name:string;phone:string};
 type BakiItem={name:string;qty:number;unit:string;unit_price:number;total?:number};
@@ -11,7 +11,7 @@ type Entry={id:string;customer_id:string;amount:number;type:"due"|"paid";note:st
 type Product={id:string;name:string;unit:string;sale_price:number;sort_order:number};
 type Line={product_id:string;name:string;qty:string;unit:string;unit_price:string};
 export default function BakiPage(){
- const [shop,setShop]=useState<Shop|null>(null);const [customers,setCustomers]=useState<Customer[]>([]);const [entries,setEntries]=useState<Entry[]>([]);const [catalog,setCatalog]=useState<Product[]>([]);const [search,setSearch]=useState("");const [name,setName]=useState("");const [phone,setPhone]=useState("");const [customerId,setCustomerId]=useState("");const [type,setType]=useState<"due"|"paid">("due");const [note,setNote]=useState("");const [lines,setLines]=useState<Line[]>([{product_id:"",name:"",qty:"1",unit:"piece",unit_price:"0"}]);const [amountOverride,setAmountOverride]=useState("");const [error,setError]=useState("");const [busy,setBusy]=useState(false);const requestId=useRef<string>("");const router=useRouter();
+ const [shop,setShop]=useState<Shop|null>(null);const currencyCode=shop?.currency_code??"BDT";const money=(value:number|string|null|undefined)=>formatMoney(value,currencyCode);const [customers,setCustomers]=useState<Customer[]>([]);const [entries,setEntries]=useState<Entry[]>([]);const [catalog,setCatalog]=useState<Product[]>([]);const [search,setSearch]=useState("");const [name,setName]=useState("");const [phone,setPhone]=useState("");const [customerId,setCustomerId]=useState("");const [type,setType]=useState<"due"|"paid">("due");const [note,setNote]=useState("");const [lines,setLines]=useState<Line[]>([{product_id:"",name:"",qty:"1",unit:"piece",unit_price:"0"}]);const [amountOverride,setAmountOverride]=useState("");const [error,setError]=useState("");const [busy,setBusy]=useState(false);const requestId=useRef<string>("");const router=useRouter();
  const load=useCallback(async()=>{const {data:{user}}=await supabase.auth.getUser();if(!user){router.replace("/login");return;}const {data:s}=await supabase.from("shops").select("*").eq("user_id",user.id).limit(1).maybeSingle();if(!s){router.replace("/dashboard");return;}setShop(s as Shop);const [c,b,p]=await Promise.all([supabase.from("customers").select("*").eq("shop_id",s.id).order("name"),supabase.from("baki_entries").select("*").eq("shop_id",s.id).order("created_at",{ascending:false}),supabase.from("item_catalog").select("*").eq("shop_id",s.id).eq("is_active",true).order("sort_order")]);setCustomers((c.data||[]) as Customer[]);setEntries((b.data||[]) as Entry[]);setCatalog((p.data||[]) as Product[]);},[router]);
  useEffect(()=>{void load();},[load]);
  const computed=lines.reduce((sum,l)=>sum+(Math.max(0,Number(l.qty)||0)*Math.max(0,Number(l.unit_price)||0)),0);const amount=amountOverride!==""?Number(amountOverride):computed;

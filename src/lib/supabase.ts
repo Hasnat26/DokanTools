@@ -8,6 +8,8 @@ export const supabase = createClient(
   anonKey || "example-anon-key"
 );
 
+import type { CurrencyCode } from "./currency.mjs";
+
 export type Shop = {
   id: string;
   user_id: string;
@@ -19,6 +21,7 @@ export type Shop = {
   map_link: string | null;
   logo_url: string | null;
   plan: "free" | "pro";
+  currency_code: CurrencyCode;
   is_public: boolean;
   usage_count: number;
   created_at: string;
