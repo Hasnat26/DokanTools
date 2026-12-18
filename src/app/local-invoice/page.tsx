@@ -78,6 +78,8 @@ export default function LocalInvoicePage() {
   const [driveConnected, setDriveConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const [unitChoice, setUnitChoice] = useState("Piece");
+  const commonUnits = ["Piece", "Box", "Kg", "Liter", "Pack"];
 
   function beginBusy() {
     busyRef.current = true;
@@ -94,6 +96,7 @@ export default function LocalInvoicePage() {
   const fractionDigits = currencyFractionDigits(currency) || 2;
   const moneyStep = fractionDigits === 0 ? "1" : `0.${"0".repeat(Math.max(0, fractionDigits - 1))}1`;
   const calculation = useMemo(() => calculateLocalInvoice(lines, currency), [lines, currency]);
+  const hasDraftInput = lines.some(line => line.name.trim() || line.unitPrice.trim());
   const totalLabel = calculation.valid ? formatMoney(calculation.totalMinor) : "—";
   const formatProfitAmount = (minor: number) => minor < 0 ? `-${formatMoney(Math.abs(minor))}` : formatMoney(minor);
   function productSuggestedPrice(product: Product) {
@@ -289,7 +292,7 @@ export default function LocalInvoicePage() {
     let savedLocally = false;
     try {
       const productRecord = { id: productEditId || crypto.randomUUID(), workspace_id: workspace.id,
-        name: productName.trim(), unit: productUnit.trim() || "pc", unitPrice: productPrice.trim(), currency };
+      name: productName.trim(), unit: productUnit.trim() || "pc", unitPrice: productPrice.trim(), currency };
       if (productEditId) await localFirstStore.updateProduct(productRecord, workspace.id);
       else {
         let openingCostMinor = 0;
@@ -303,8 +306,8 @@ export default function LocalInvoicePage() {
         await localFirstStore.createProductWithOpeningStock({ product: productRecord, workspaceId: workspace.id, quantity: newOpeningQuantity, unitCostMinor: openingCostMinor, currency });
       }
       savedLocally = true;
-      setProductEditId(""); setProductName(""); setProductUnit("pc"); setProductPrice(""); setNewOpeningQuantity(""); setNewOpeningCost("");
-      await reload(workspace); setError(""); setStatus(isUpdate ? "Product updated locally." : "Product created locally.");
+      setProductEditId(""); setProductName(""); setProductUnit("pc"); setUnitChoice("Piece"); setProductPrice(""); setNewOpeningQuantity(""); setNewOpeningCost("");
+      await reload(workspace); setError(""); setStatus(isUpdate ? "Product updated locally. Next: add it to a draft or record a purchase." : "Product created locally. Next: record opening stock or add it to a draft.");
     } catch (cause) { setStatus(""); setError(savedLocally
       ? "Product saved locally, but the catalogue could not refresh. Refresh this page to verify it."
       : formatLocalInvoiceFailure("product", cause)); }
@@ -414,6 +417,7 @@ export default function LocalInvoicePage() {
 
   function editProduct(product: Product) {
     setProductEditId(product.id); setProductName(product.name); setProductUnit(product.unit); setProductPrice(product.unitPrice);
+    setUnitChoice(commonUnits.includes(product.unit) ? product.unit : "Custom");
     setError(""); setStatus("Editing Product catalogue record.");
   }
 
@@ -491,8 +495,12 @@ export default function LocalInvoicePage() {
   function addProductToInvoice(product: Product) {
     const line = createLine({ name: product.name, quantity: "1", unit: product.unit, unitPrice: product.unitPrice, productId: product.id, catalogUnitPrice: product.unitPrice });
     invalidatePdf();
-    setLines(current => [...current, line]);
-    setError(""); setStatus(`${product.name} added to the draft.`);
+    setLines(current => {
+      const emptyIndex = current.findIndex(item => !item.name.trim() && !item.unitPrice.trim() && !item.productId);
+      if (emptyIndex < 0) return [...current, line];
+      return current.map((item, index) => index === emptyIndex ? { ...line, rowKey: item.rowKey } : item);
+    });
+    setError(""); setStatus(`${product.name} added to the draft. Next: check the quantity and total, then save the draft.`);
   }
 
   async function generatePdf() {
@@ -707,15 +715,23 @@ export default function LocalInvoicePage() {
     </div>
     {error && <p role="alert" aria-live="assertive" aria-atomic="true" className="mt-2 text-sm text-red-700">{error}</p>}
 
-    <section className="card mt-5 space-y-3">
-      <h2 className="text-lg font-bold">Local shop profile</h2>
+    <nav aria-label="Workspace sections" className="sticky top-0 z-10 -mx-4 mt-4 border-y border-slate-200 bg-white/95 px-4 py-2 backdrop-blur">
+      <ul className="flex gap-2 overflow-x-auto pb-1 text-sm">
+        {[['shop-setup','Shop Setup'],['products','Products'],['purchases','Purchases'],['sales','Sales'],['expenses','Expenses'],['profit-overview','Profit Overview'],['invoice-drafts','Invoice Drafts'],['backup','Backup']].map(([id,label])=><li key={id}><a className="inline-flex whitespace-nowrap rounded-lg px-3 py-2 font-semibold text-brand-700 hover:bg-brand-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-700" href={`#${id}`}>{label}</a></li>)}
+      </ul>
+    </nav>
+    {products.length===0&&invoices.length===0&&<section className="mt-4 rounded-xl border border-brand-200 bg-brand-50 p-4" aria-label="First-time setup guide"><h2 className="font-bold">First time here? Start with these steps</h2><ol className="mt-2 list-inside list-decimal space-y-1 text-sm"><li>Set your shop name and currency.</li><li>Add a product with its unit and selling price.</li><li>Record opening stock or a purchase receipt.</li><li>Create an invoice draft when you make a sale.</li><li>Export a backup to keep a copy of this browser data.</li></ol><p className="mt-2 text-xs">Your records stay in this browser. Invoice issuance is OFF.</p></section>}
+
+    <section id="shop-setup" className="card mt-5 scroll-mt-28 space-y-3">
+      <h2 className="text-lg font-bold">Shop Setup</h2>
+      <p className="muted text-sm">Save your shop details and choose one currency before recording purchases, sales or expenses.</p>
         <label className="block text-sm">Workspace currency<select className="field mt-1 max-w-xs" aria-label="Workspace currency" value={currency} onChange={event=>{const nextCurrency=event.target.value;setCurrencySelection(nextCurrency);setRoundIncrement(Number(roundIncrement||5).toFixed(currencyFractionDigits(nextCurrency)));}} disabled={busy||currencyLocked}>{LOCAL_CURRENCIES.map(code=><option key={code} value={code}>{code}</option>)}</select></label>
       {currencyLocked&&<p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Currency is locked because this workspace has financial records. Changing currency without an explicit conversion can misstate financial history. No currency conversion is available.</p>}
       {!currencyLocked&&<p className="muted text-xs">Choose before creating financial records. Existing BDT data and older backups remain BDT; amounts are never converted.</p>}
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="text-sm">Shop name<input className="field mt-1" value={shopName} onChange={e=>{setShopName(e.target.value);invalidatePdf();}} disabled={busy} /></label>
-        <label className="text-sm">Address<input className="field mt-1" value={shopAddress} onChange={e=>{setShopAddress(e.target.value);invalidatePdf();}} disabled={busy} /></label>
-        <label className="text-sm">Phone<input className="field mt-1" value={shopPhone} onChange={e=>{setShopPhone(e.target.value);invalidatePdf();}} disabled={busy} /></label>
+        <label className="text-sm">Shop name<input aria-label="Shop name" className="field mt-1" value={shopName} onChange={e=>{setShopName(e.target.value);invalidatePdf();}} disabled={busy} /></label>
+        <label className="text-sm">Address<input aria-label="Shop address" className="field mt-1" value={shopAddress} onChange={e=>{setShopAddress(e.target.value);invalidatePdf();}} disabled={busy} /></label>
+        <label className="text-sm">Phone<input aria-label="Shop phone" className="field mt-1" value={shopPhone} onChange={e=>{setShopPhone(e.target.value);invalidatePdf();}} disabled={busy} /></label>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Markup on landed cost (%)<input className="field mt-1" type="number" min="0" max="1000" step="0.01" value={markupPercent} onChange={e=>setMarkupPercent(e.target.value)} disabled={busy} /></label>
@@ -724,33 +740,51 @@ export default function LocalInvoicePage() {
       <button className="btn-secondary" type="button" onClick={()=>void saveShop()} disabled={busy}>{busy&&status.startsWith("Saving shop profile") ? "Saving…" : "Save shop profile locally"}</button>
     </section>
 
-    <div className="mt-5 grid gap-5 lg:grid-cols-2">
-      <section className="card space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{draftId ? "Edit local draft" : "New local draft"}</h2><button className="btn-secondary" type="button" onClick={startNew} disabled={busy}>New draft</button></div>
-        <label className="text-sm">Select saved Customer (optional)<select className="field mt-1" value="" onChange={e=>selectCustomer(e.target.value)} disabled={busy}><option value="">Choose Customer…</option>{customers.map(c=><option key={c.id} value={c.id}>{c.name}{c.phone ? " · "+c.phone : ""}</option>)}</select></label>
-        <label className="text-sm">Customer name<input className="field mt-1" value={customerName} onChange={e=>{setCustomerName(e.target.value);invalidatePdf();}} disabled={busy} /></label>
-        <label className="text-sm">Customer phone<input className="field mt-1" value={customerPhone} onChange={e=>{setCustomerPhone(e.target.value);invalidatePdf();}} disabled={busy} /></label>
-        <div className="border-t pt-3"><h3 className="font-semibold">Product catalogue</h3>
-          <div className="mt-2 grid gap-2 sm:grid-cols-4">
+    <section id="products" className="card mt-5 scroll-mt-28 space-y-3">
+        <h2 className="text-lg font-bold">Products</h2>
+        <p className="muted text-sm">Track what you sell, the unit you count it in, your chosen selling price and stock cost.</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-4">
             <input className="field sm:col-span-2" aria-label="Product name" placeholder="Product name" value={productName} onChange={e=>setProductName(e.target.value)} disabled={busy} />
-            <input className="field" aria-label="Product unit" placeholder="Unit" value={productUnit} onChange={e=>setProductUnit(e.target.value)} disabled={busy} />
-            <input className="field" aria-label="Product price" type="number" min={moneyStep} step={moneyStep} placeholder={`Chosen catalog price (${currency})`} value={productPrice} onChange={e=>setProductPrice(e.target.value)} disabled={busy} />
+            <select className="field" aria-label="Unit of measure" value={commonUnits.includes(unitChoice)?unitChoice:"Custom"} onChange={e=>{const choice=e.target.value;setUnitChoice(choice);if(choice!=="Custom")setProductUnit(choice);}} disabled={busy}><option value="Piece">Piece</option><option value="Box">Box</option><option value="Kg">Kg</option><option value="Liter">Liter</option><option value="Pack">Pack</option><option value="Custom">Keep existing / custom unit</option></select>
+            {(!commonUnits.includes(unitChoice)||unitChoice==="Custom")&&<input className="field" aria-label="Custom unit" placeholder="Custom or existing unit" value={productUnit} onChange={e=>{setProductUnit(e.target.value);setUnitChoice("Custom");}} disabled={busy} />}
+            {commonUnits.includes(unitChoice)&&<input className="field hidden" aria-label="Custom unit" value={productUnit} readOnly />}
+            <input className="field" aria-label="Selling price" type="number" min={moneyStep} step={moneyStep} placeholder={`Chosen selling price (${currency})`} value={productPrice} onChange={e=>setProductPrice(e.target.value)} disabled={busy} />
             {!productEditId&&<><input className="field" aria-label="Opening quantity" placeholder="Opening quantity (optional)" value={newOpeningQuantity} onChange={e=>setNewOpeningQuantity(e.target.value)} disabled={busy}/><input className="field" aria-label="Opening purchase or landed unit cost" type="number" min={moneyStep} step={moneyStep} placeholder={`Opening purchase/landed cost (${currency})`} value={newOpeningCost} onChange={e=>setNewOpeningCost(e.target.value)} disabled={busy}/></>}
-          </div>
-          <p className="muted text-xs">The saved selling price is the shopkeeper&apos;s explicit choice. Cost suggestions never change it automatically. For an existing product, record new purchase cost through a receipt; stock history cannot be edited.</p>
-          {productEditId&&products.find(product=>product.id===productEditId)&&(()=>{const product=products.find(item=>item.id===productEditId)!;return <p className="rounded bg-slate-50 p-2 text-sm">Current stock: {formatInventoryQuantity(product.onHandMilli||0)} {product.unit}. Moving-average landed cost: {formatMoney(product.averageUnitCostMinor||0)} per {product.unit}. Latest purchase unit cost: {product.lastPurchaseUnitCostMinor==null?"Not recorded":`${formatMoney(product.lastPurchaseUnitCostMinor)}`}. Saved selling price: {formatMoney(parseCurrencyMinor(product.unitPrice, currency) || 0)}. Cost is ledger-derived; use a purchase receipt to record a new cost.</p>;})()}
-          <div className="mt-2 flex flex-wrap gap-2"><button className="btn-secondary" type="button" onClick={()=>void saveProduct()} disabled={busy}>{busy&&status.startsWith("Creating product") ? "Creating…" : busy&&status.startsWith("Updating product") ? "Updating…" : productEditId ? "Update Product" : "Create Product"}</button>{productEditId&&<button className="btn-secondary" type="button" onClick={()=>{setProductEditId("");setProductName("");setProductUnit("pc");setProductPrice("");setError("");setStatus("Product edit cancelled.");}} disabled={busy}>Cancel edit</button>}</div>
-          {products.length>0&&<div className="mt-2 space-y-2">{products.map(p=>{const suggested=productSuggestedPrice(p);return <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2"><div><strong>{p.name}</strong><p className="text-xs">Unit: {p.unit} · Saved selling price: {formatMoney(parseCurrencyMinor(p.unitPrice, currency) || 0)}</p><p className="text-xs">On hand: {formatInventoryQuantity(p.onHandMilli||0)} {p.unit} · Stock value at landed cost: {formatMoney(p.inventoryValueMinor||0)} · Moving average landed cost: {formatMoney(p.averageUnitCostMinor||0)} per {p.unit}{p.lastPurchaseUnitCostMinor!==null&&p.lastPurchaseUnitCostMinor!==undefined?` · Latest purchase unit cost: ${formatMoney(p.lastPurchaseUnitCostMinor)}`:""}</p>{suggested!==null&&<p className="text-xs">Suggested price: {formatMoney(suggested)} (markup on landed cost; rounded up) <button className="underline" type="button" onClick={()=>{setProductEditId(p.id);setProductName(p.name);setProductUnit(p.unit);setProductPrice(formatCurrencyInput(suggested, currency));setStatus("Suggested price copied into the product form. Save it to choose this catalog price.");setError("");}} disabled={busy}>Choose suggestion</button></p>}</div><div className="flex gap-2"><button className="btn-secondary" type="button" onClick={()=>addProductToInvoice(p)} disabled={busy}>Add to invoice</button><button className="btn-secondary" type="button" onClick={()=>editProduct(p)} disabled={busy}>Edit</button><button className="text-red-600" type="button" onClick={()=>void deleteProduct(p.id)} disabled={busy}>Delete</button></div></div>})}</div>}
+        </div>
+        <p className="muted text-xs">Unit of measure tells you how stock is counted; quantity is the number of units. Purchase cost is what you paid. Landed cost includes allocated delivery or handling. Your chosen selling price is saved as entered. A suggestion uses markup on landed cost, rounded up; it never replaces your price unless you choose it.</p>
+        <div className="flex flex-wrap gap-2"><button className="btn-secondary" type="button" onClick={()=>void saveProduct()} disabled={busy}>{busy&&status.startsWith("Creating product") ? "Saving product…" : busy&&status.startsWith("Updating product") ? "Saving changes…" : productEditId ? "Update product" : "Save product"}</button>{productEditId&&<button className="btn-secondary" type="button" onClick={()=>{setProductEditId("");setProductName("");setProductUnit("pc");setUnitChoice("Piece");setProductPrice("");setError("");setStatus("Product edit cancelled.");}} disabled={busy}>Cancel edit</button>}</div>
+        <div className="mt-2 space-y-2">{products.map(p=>{const suggested=productSuggestedPrice(p);return <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3"><div className="min-w-0"><strong>{p.name}</strong><p className="text-xs">Unit of measure: {p.unit} · Chosen selling price: {formatMoney(parseCurrencyMinor(p.unitPrice, currency) || 0)}</p><p className="text-xs">Stock on hand: {formatInventoryQuantity(p.onHandMilli||0)} {p.unit} · Stock value at landed cost: {formatMoney(p.inventoryValueMinor||0)} · Moving average landed cost per {p.unit}: {formatMoney(p.averageUnitCostMinor||0)}{p.lastPurchaseUnitCostMinor!==null&&p.lastPurchaseUnitCostMinor!==undefined?` · Latest purchase cost per ${p.unit}: ${formatMoney(p.lastPurchaseUnitCostMinor)}`:""}</p>{suggested!==null&&<p className="text-xs">Suggested selling price: {formatMoney(suggested)} (landed cost plus {markupPercent}% markup, rounded up). Your saved price stays unchanged. <button className="underline" type="button" onClick={()=>{setProductEditId(p.id);setProductName(p.name);setProductUnit(p.unit);setUnitChoice(commonUnits.includes(p.unit)?p.unit:"Custom");setProductPrice(formatCurrencyInput(suggested, currency));setStatus("Suggestion copied into the form. Save product to make it your chosen selling price.");setError("");}} disabled={busy}>Choose suggestion</button></p>}</div><div className="flex flex-wrap gap-2"><button className="btn-secondary" type="button" onClick={()=>addProductToInvoice(p)} disabled={busy}>Add to draft</button><button className="btn-secondary" type="button" onClick={()=>editProduct(p)} disabled={busy}>Edit</button><button className="text-red-600" type="button" onClick={()=>void deleteProduct(p.id)} disabled={busy}>Delete</button></div></div>})}{products.length===0&&<p className="muted text-sm">No products yet. Add your first product above.</p>}</div>
+    </section>
+
+    <section id="purchases" className="card mt-5 scroll-mt-28 space-y-3">
+      <h2 className="text-lg font-bold">Purchases</h2>
+      <p className="muted text-sm">Record opening stock or add purchased stock. Delivery and handling costs are shared across receipt items by purchase value.</p>
+      <details><summary className="cursor-pointer font-semibold">Opening stock and purchase receipt forms</summary>
           <div className="mt-4 border-t pt-3"><h4 className="font-semibold">Opening stock</h4><p className="muted text-xs">Creates one explicit opening-stock event for a product with no previous stock history.</p><div className="mt-2 grid gap-2 sm:grid-cols-3"><select className="field" aria-label="Opening stock product" value={openingProductId} onChange={e=>setOpeningProductId(e.target.value)} disabled={busy}><option value="">Choose product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input className="field" aria-label="Opening stock quantity" placeholder="Quantity" value={openingQuantity} onChange={e=>setOpeningQuantity(e.target.value)} disabled={busy}/><input className="field" aria-label="Opening stock unit cost" type="number" min={moneyStep} step={moneyStep} placeholder={`Unit cost (${currency})`} value={openingUnitCost} onChange={e=>setOpeningUnitCost(e.target.value)} disabled={busy}/></div><button className="btn-secondary mt-2" type="button" onClick={()=>void recordOpeningStock()} disabled={busy}>Record opening stock</button></div>
           <div className="mt-4 border-t pt-3"><h4 className="font-semibold">Purchase receipt</h4><p className="muted text-xs">Direct inbound costs are allocated by each line&apos;s extended purchase value. This creates stock movements and recalculates moving weighted average cost.</p>{receiptLines.map((line,index)=><div key={index} className="mt-2 grid gap-2 sm:grid-cols-4"><select className="field" aria-label={`Receipt product ${index+1}`} value={line.productId} onChange={e=>setReceiptLines(current=>current.map((row,i)=>i===index?{...row,productId:e.target.value}:row))} disabled={busy}><option value="">Choose product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input className="field" aria-label={`Receipt quantity ${index+1}`} placeholder="Quantity" value={line.quantity} onChange={e=>setReceiptLines(current=>current.map((row,i)=>i===index?{...row,quantity:e.target.value}:row))} disabled={busy}/><input className="field" aria-label={`Purchase unit cost ${index+1}`} type="number" min={moneyStep} step={moneyStep} placeholder={`Unit cost (${currency})`} value={line.unitCost} onChange={e=>setReceiptLines(current=>current.map((row,i)=>i===index?{...row,unitCost:e.target.value}:row))} disabled={busy}/>{receiptLines.length>1&&<button className="text-red-600" type="button" onClick={()=>setReceiptLines(current=>current.filter((_,i)=>i!==index))} disabled={busy}>Remove receipt line</button>}</div>)}<button className="text-sm underline mt-2" type="button" onClick={()=>setReceiptLines(current=>[...current,{productId:"",quantity:"",unitCost:""}])} disabled={busy}>Add receipt line</button><div className="mt-2 grid gap-2 sm:grid-cols-3"><input className="field" type="number" min={moneyStep} step={moneyStep} aria-label="Receipt freight" placeholder={`Freight (${currency}, optional)`} value={receiptFreight} onChange={e=>setReceiptFreight(e.target.value)} disabled={busy}/><input className="field" type="number" min={moneyStep} step={moneyStep} aria-label="Receipt handling" placeholder={`Handling (${currency}, optional)`} value={receiptHandling} onChange={e=>setReceiptHandling(e.target.value)} disabled={busy}/><input className="field" aria-label="Other direct cost category" placeholder="Other cost category" value={receiptOtherCategory} onChange={e=>setReceiptOtherCategory(e.target.value)} disabled={busy}/><input className="field" type="number" min={moneyStep} step={moneyStep} aria-label="Other direct cost amount" placeholder={`Other direct cost (${currency})`} value={receiptOtherCost} onChange={e=>setReceiptOtherCost(e.target.value)} disabled={busy}/></div><button className="btn-secondary mt-2" type="button" onClick={()=>void recordReceipt()} disabled={busy}>Record purchase receipt</button></div>
           {receipts.length>0&&<div className="mt-4 border-t pt-3"><h4 className="font-semibold">Purchase receipt history</h4><div className="mt-2 space-y-2">{receipts.map(receipt=><details key={receipt.id} className="rounded border p-2"><summary className="cursor-pointer text-sm">{new Date(receipt.received_at).toLocaleString()} · Purchase {formatMoney(receipt.purchaseTotalMinor)} · Direct costs {formatMoney(receipt.directCostTotalMinor)}</summary><div className="mt-2 space-y-2 text-xs"><p>Allocation: proportional to extended purchase value. Direct-cost total reconciles to the receipt pool.</p>{receipt.directCosts.map(cost=><p key={cost.id}>{cost.category}: {formatMoney(cost.amountMinor)}</p>)}{receipt.lines.map(line=><p key={line.id}>{line.productName}: {formatInventoryQuantity(line.quantityMilli)} {line.unit} × {formatMoney(line.purchaseUnitCostMinor)} purchase unit cost = {formatMoney(line.purchaseAmountMinor)} purchase value + {formatMoney(line.allocatedDirectCostMinor)} allocated inbound cost = {formatMoney(line.landedCostMinor)} landed cost</p>)}</div></details>)}</div></div>}
-        </div>
-        <div className="border-t pt-3"><h3 className="font-semibold">Customer catalogue</h3>
+      </details>
+    </section>
+
+    <section id="sales" className="card mt-5 scroll-mt-28 space-y-3">
+      <h2 className="text-lg font-bold">Sales</h2>
+      <p className="muted text-sm">Record a completed sale from an invoice draft after the customer has bought the goods. This updates stock and cost of goods sold; it does not issue an invoice.</p>
+      <p>Completed sales: <strong>{sales.length}</strong> · Invoice issuance: <strong>OFF</strong></p>
+      {sales.length>0?<div className="space-y-2">{sales.map(sale=><div key={sale.id} className="rounded border p-2 text-sm"><strong>{new Date(sale.completed_at).toLocaleString("en-BD")}</strong><p>Revenue {formatMoney(sale.total_minor)} · COGS {formatMoney(sale.cogs_minor)} · Invoice not issued</p></div>)}</div>:<p className="muted text-sm">No completed sales yet. Create a draft, then record the sale after it happens.</p>}
+    </section>
+
+    <div className="mt-5 grid gap-5 lg:grid-cols-2">
+      <section id="invoice-drafts" className="card scroll-mt-28 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{draftId ? "Edit invoice draft" : "Invoice Drafts"}</h2><button className="btn-secondary" type="button" onClick={startNew} disabled={busy}>New draft</button></div>
+        <p className="muted text-sm">Drafts are saved only in this browser. A saved draft does not change stock or issue an invoice.</p>
+        <details><summary className="cursor-pointer font-semibold">Manage saved customers</summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-3"><input className="field" aria-label="Customer catalogue name" placeholder="Customer name" value={customerFormName} onChange={e=>setCustomerFormName(e.target.value)} disabled={busy} /><input className="field" aria-label="Customer catalogue phone" placeholder="Phone (optional)" value={customerFormPhone} onChange={e=>setCustomerFormPhone(e.target.value)} disabled={busy} /><button className="btn-secondary" type="button" onClick={()=>void saveCustomer()} disabled={busy}>{busy&&status.startsWith("Creating customer") ? "Creating…" : busy&&status.startsWith("Updating customer") ? "Updating…" : customerEditId ? "Update Customer" : "Create Customer"}</button></div>
           {customerEditId&&<button className="text-sm underline" type="button" onClick={()=>{setCustomerEditId("");setCustomerFormName("");setCustomerFormPhone("");setError("");setStatus("Customer edit cancelled.");}} disabled={busy}>Cancel edit</button>}
           {customers.length>0&&<div className="mt-2 space-y-2">{customers.map(c=><div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2"><div><strong>{c.name}</strong><p className="text-xs">{c.phone || "No phone"}</p></div><div className="flex gap-2"><button className="btn-secondary" type="button" onClick={()=>selectCustomer(c.id)} disabled={busy}>Use</button><button className="btn-secondary" type="button" onClick={()=>editCustomer(c)} disabled={busy}>Edit</button><button className="text-red-600" type="button" onClick={()=>void deleteCustomer(c.id)} disabled={busy}>Delete</button></div></div>)}</div>}
-        </div>
-        <div className="border-t pt-3"><div className="flex items-center justify-between"><h3 className="font-semibold">Invoice lines</h3><button className="btn-secondary" type="button" onClick={()=>{const line=createLine();invalidatePdf();setLines(current=>[...current,line]);setError("");setStatus("Invoice line added.");}} disabled={busy}>+ Line</button></div>
+        </details>
+        <label className="text-sm">Customer name<input className="field mt-1" value={customerName} onChange={e=>{setCustomerName(e.target.value);invalidatePdf();}} disabled={busy} /></label>
+        <label className="text-sm">Customer phone<input className="field mt-1" value={customerPhone} onChange={e=>{setCustomerPhone(e.target.value);invalidatePdf();}} disabled={busy} /></label>
+        <div className="border-t pt-3"><h3 className="font-semibold">Invoice lines</h3><button className="btn-secondary mt-2" type="button" onClick={()=>{const line=createLine();invalidatePdf();setLines(current=>[...current,line]);setError("");setStatus("Invoice line added.");}} disabled={busy}>+ Line</button>
           {lines.map((line,index)=><div key={line.rowKey} data-testid="local-invoice-line" className="mt-3 rounded-lg border p-3 space-y-2">
             <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Item<input className="field mt-1" value={line.name} onChange={e=>updateLine(line.rowKey,"name",e.target.value)} disabled={busy} /></label><label className="text-sm">Unit<input className="field mt-1" value={line.unit} onChange={e=>updateLine(line.rowKey,"unit",e.target.value)} disabled={busy} /></label></div>
             <div className="grid grid-cols-2 gap-2"><label className="text-sm">Quantity<input className="field mt-1" type="number" min="0.001" step="0.001" value={line.quantity} onChange={e=>updateLine(line.rowKey,"quantity",e.target.value)} disabled={busy} /></label><label className="text-sm">Unit price ({currency})<input className="field mt-1" type="number" min={moneyStep} step={moneyStep} value={line.unitPrice} onChange={e=>updateLine(line.rowKey,"unitPrice",e.target.value)} disabled={busy} /></label></div>
@@ -758,9 +792,9 @@ export default function LocalInvoicePage() {
             <div className="flex items-center justify-between text-sm"><span>Line total: {calculation.valid?formatMoney(calculation.lineTotalsMinor[index]):"—"}</span>{lines.length>1&&<button className="text-red-600" type="button" onClick={()=>{invalidatePdf();setLines(current=>removeLocalInvoiceLine(current,line.rowKey));setError("");setStatus("Invoice line removed.");}} disabled={busy}>Remove</button>}</div>
           </div>)}
         </div>
-        <div className="rounded-xl bg-slate-50 p-4"><div className="flex justify-between font-bold text-lg"><span>Total</span><span>{totalLabel}</span></div>{!calculation.valid&&<p className="mt-1 text-sm text-amber-800" role="status" aria-live="polite">{localInvoiceValidationMessage(calculation.reason)}</p>}</div>
+        <div className="rounded-xl bg-slate-50 p-4"><div className="flex justify-between font-bold text-lg"><span>Total</span><span>{totalLabel}</span></div>{!calculation.valid&&hasDraftInput&&<p className="mt-1 text-sm text-amber-800" role="status" aria-live="polite">{localInvoiceValidationMessage(calculation.reason)}</p>}</div>
         <div className="flex flex-wrap gap-2">
-          <button className="btn-primary" type="button" onClick={()=>void saveDraft()} disabled={busy}>{busy&&status.startsWith("Saving draft") ? "Saving…" : "Save draft locally"}</button>
+          <button className="btn-primary" type="button" onClick={()=>void saveDraft()} disabled={busy} aria-busy={busy&&status.startsWith("Saving draft")}>{busy&&status.startsWith("Saving draft") ? "Saving draft…" : "Save draft locally"}</button>
           <button className="btn-secondary" type="button" onClick={()=>void generatePdf()} disabled={busy}>{busy&&status.startsWith("Generating A6 PDF") ? "Generating…" : "Generate A6 PDF"}</button>
           <button className="btn-secondary" type="button" onClick={downloadPdf} disabled={!pdfFile||busy}>Download PDF</button>
           <button className="btn-secondary" type="button" onClick={()=>void sharePdf()} disabled={!pdfFile||busy}>{busy&&status.startsWith("Opening the device share") ? "Opening…" : "Share PDF"}</button>
@@ -770,7 +804,7 @@ export default function LocalInvoicePage() {
         {!pdfFile&&<p className="muted text-xs">PDF is not stored as a stale artifact. Generate again after any content change.</p>}
       </section>
 
-      <section className="card">
+      <section className="card scroll-mt-28">
         <h2 className="text-lg font-bold">Saved drafts ({invoices.length})</h2>
         <p className="muted mt-1 text-sm">Drafts are stored in this browser profile&apos;s IndexedDB. Browser data may be cleared; export/Drive backup is essential.</p>
         <div className="mt-3 space-y-2">{invoices.map(invoice=><div key={invoice.id} className="rounded-lg border p-3">
@@ -779,11 +813,19 @@ export default function LocalInvoicePage() {
       </section>
     </div>
 
-    <section className="card mt-5 space-y-3">
-      <h2 className="text-lg font-bold">Operating expenses and profit</h2>
+    <section id="expenses" className="card mt-5 scroll-mt-28 space-y-3">
+      <h2 className="text-lg font-bold">Expenses</h2>
+      <p className="muted text-sm">Record day-to-day costs such as rent or utilities. Product purchases and delivery costs belong in Purchases.</p>
+      <details><summary className="cursor-pointer font-semibold">Record an operating expense</summary>
       <p className="muted text-sm">Gross profit = completed-sale revenue − weighted-average COGS. Net profit = gross profit − operating expenses for the selected date range. Product purchases and direct inbound costs enter inventory cost and COGS; they are not operating expenses.</p>
       <div className="grid gap-2 sm:grid-cols-4"><label className="text-sm">Date<input className="field mt-1" type="date" value={expenseDate} onChange={e=>setExpenseDate(e.target.value)} disabled={busy}/></label><label className="text-sm">Category<input className="field mt-1" placeholder="Rent, utilities, etc." value={expenseCategory} onChange={e=>setExpenseCategory(e.target.value)} disabled={busy}/></label><label className="text-sm">Description<input className="field mt-1" value={expenseDescription} onChange={e=>setExpenseDescription(e.target.value)} disabled={busy}/></label><label className="text-sm">Amount ({currency})<input className="field mt-1" type="number" min={moneyStep} step={moneyStep} value={expenseAmount} onChange={e=>setExpenseAmount(e.target.value)} disabled={busy}/></label></div>
       <button className="btn-secondary" type="button" onClick={()=>void recordExpense()} disabled={busy}>{busy&&status.startsWith("Saving operating expense")?"Saving…":"Record operating expense"}</button>
+      </details>
+    </section>
+
+    <section id="profit-overview" className="card mt-5 scroll-mt-28 space-y-3">
+      <h2 className="text-lg font-bold">Profit Overview</h2>
+      <p className="muted text-sm">Gross profit = completed-sale revenue − cost of goods sold (COGS). Net profit = gross profit − operating expenses.</p>
       <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Profit period from<input className="field mt-1" type="date" value={profitFrom} onChange={e=>setProfitFrom(e.target.value)}/></label><label className="text-sm">Profit period through<input className="field mt-1" type="date" value={profitTo} onChange={e=>setProfitTo(e.target.value)}/></label></div>
       <div className="grid gap-2 rounded-lg bg-slate-50 p-3 text-sm sm:grid-cols-2"><p>Completed-sale revenue: <strong>{formatMoney(profit.revenueMinor)}</strong></p><p>COGS: <strong>{formatMoney(profit.cogsMinor)}</strong></p><p>Gross profit (revenue − COGS): <strong>{formatProfitAmount(profit.grossProfitMinor)}</strong></p><p>Operating expenses: <strong>{formatMoney(profit.operatingExpensesMinor)}</strong></p><p className="sm:col-span-2">Net profit (gross profit − operating expenses): <strong>{formatProfitAmount(profit.netProfitMinor)}</strong></p></div>
       {expenses.length>0&&<div className="space-y-1">{expenses.map(expense=><p key={expense.id} className="rounded border p-2 text-sm">{expense.expense_date} · {expense.category} · {expense.description} · {formatMoney(expense.amount_minor)}</p>)}</div>}
@@ -791,13 +833,13 @@ export default function LocalInvoicePage() {
       {sales.length>0?<div className="space-y-2">{sales.map(sale=><div key={sale.id} className="rounded border p-2 text-sm"><strong>{new Date(sale.completed_at).toLocaleString("en-BD")}</strong><p>Revenue {formatMoney(sale.total_minor)} · COGS {formatMoney(sale.cogs_minor)} · Invoice not issued</p></div>)}</div>:<p className="muted text-sm">No completed sales have been recorded.</p>}
     </section>
 
-    <section className="card mt-5 space-y-3">
-      <h2 className="text-lg font-bold">Backup and recovery</h2>
+    <section id="backup" className="card mt-5 scroll-mt-28 space-y-3">
+      <h2 className="text-lg font-bold">Backup</h2>
       <p className="muted text-sm">Google Drive backup uses the minimal appDataFolder scope. Access token stays in memory and is not saved in IndexedDB or backup files. Drive quota/rate limits apply; retry/backoff is built into the client.</p>
       {clientId
         ? <div className="flex flex-wrap gap-2"><button className="btn-primary" type="button" onClick={()=>void backupDrive()} disabled={busy}>Backup to my Google Drive</button><button className="btn-secondary" type="button" onClick={()=>void restoreDrive()} disabled={busy}>Restore latest Drive backup</button>{driveConnected&&<button className="btn-secondary" type="button" onClick={()=>void disconnectGoogleDrive()} disabled={busy}>Disconnect Drive</button>}</div>
         : <p className="text-sm text-amber-800">Google OAuth client ID is not configured. Drive integration requires NEXT_PUBLIC_GOOGLE_CLIENT_ID and an authorized web origin. Local export/import works without it.</p>}
-      <div className="flex flex-wrap gap-2"><button className="btn-secondary" type="button" onClick={()=>void exportBackupFile()} disabled={busy}>{busy&&status.startsWith("Preparing local JSON backup") ? "Preparing…" : "Export local JSON backup"}</button><label className={`btn-secondary ${busy ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>Import / merge backup<input className="hidden" type="file" accept="application/json,.json" disabled={busy} onChange={e=>{void importBackupFile(e.target.files?.[0]);e.currentTarget.value="";}} /></label></div>
+      <div className="flex flex-wrap gap-2"><button className="btn-secondary" type="button" onClick={()=>void exportBackupFile()} disabled={busy}>{busy&&status.startsWith("Preparing local JSON backup") ? "Preparing…" : "Export local JSON backup"}</button><label className={`btn-secondary ${busy ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>Import / merge backup<input aria-label="Import / merge backup file" className="sr-only" type="file" accept="application/json,.json" disabled={busy} onChange={e=>{void importBackupFile(e.target.files?.[0]);e.currentTarget.value="";}} /></label></div>
       <p className="muted text-xs">Drive restore merges by record ID and preserves local records. Disconnecting Drive does not delete local data. A separate browser profile is the customer isolation boundary; do not share a browser profile for confidential multi-user work.</p>
   </section>
   </main>;
