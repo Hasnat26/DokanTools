@@ -115,3 +115,62 @@ test("untracked catalog products reject stock ledger operations", { skip: !index
     await new Promise(resolve => { const request = indexedDBFactory.deleteDatabase("dokantools-local-first"); request.onsuccess = request.onerror = request.onblocked = resolve; });
   }
 });
+
+test("duplicate draft writes are idempotent by draft ID and workspace-scoped", { skip: !indexedDBFactory && "fake-indexeddb is not installed in this checkout" }, async () => {
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDBFactory });
+  const workspaceA = { id: "phase-a-isolation-a", name: "Synthetic A", currency: "BDT" };
+  const workspaceB = { id: "phase-a-isolation-b", name: "Synthetic B", currency: "BDT" };
+  const removeDb = () => new Promise(resolve => { const request = indexedDBFactory.deleteDatabase("dokantools-local-first"); request.onsuccess = request.onerror = request.onblocked = resolve; });
+  try {
+    await removeDb();
+    await saveLocalWorkspace(workspaceA);
+    await saveLocalWorkspace(workspaceB);
+    const draftA = createLocalInvoiceDraft({ workspaceId: workspaceA.id, id: "same-draft-id-a", currency: "BDT", shop: { name: workspaceA.name }, customer: {}, lines: [{ name: "Synthetic item A", quantity: "1", unit: "Piece", unitPrice: "10.00" }] });
+    const draftB = createLocalInvoiceDraft({ workspaceId: workspaceB.id, id: "same-draft-id-b", currency: "BDT", shop: { name: workspaceB.name }, customer: {}, lines: [{ name: "Synthetic item B", quantity: "1", unit: "Piece", unitPrice: "20.00" }] });
+    await localFirstStore.saveInvoice(draftA, workspaceA.id);
+    await localFirstStore.saveInvoice({ ...draftA, customer: { name: "Updated synthetic customer", phone: "" } }, workspaceA.id);
+    await localFirstStore.saveInvoice(draftB, workspaceB.id);
+    const rowsA = await localFirstStore.listInvoices(workspaceA.id);
+    assert.equal(rowsA.length, 1, "repeat save updates the draft instead of creating a duplicate");
+    assert.equal(rowsA[0].revision, 2);
+    assert.equal((await localFirstStore.listInvoices(workspaceB.id)).length, 1);
+    await assert.rejects(localFirstStore.deleteInvoice(draftA.id, workspaceB.id), /WORKSPACE_MISMATCH/);
+    assert.equal((await localFirstStore.listInvoices(workspaceA.id)).length, 1);
+    assert.equal((await localFirstStore.listStockMovements(workspaceA.id)).length, 0);
+    assert.equal(await localFirstStore.deleteInvoice(draftA.id, workspaceA.id), true);
+    assert.equal((await localFirstStore.listInvoices(workspaceA.id)).length, 0);
+    assert.equal((await localFirstStore.listInvoices(workspaceB.id))[0].id, draftB.id);
+  } finally { await removeDb(); }
+});
+
+test("invalid backup imports preserve local data and interrupted restore rolls back and recovers", { skip: !indexedDBFactory && "fake-indexeddb is not installed in this checkout" }, async () => {
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDBFactory });
+  const workspace = { id: "phase-a-restore-atomic", name: "Original synthetic shop", currency: "BDT" };
+  const removeDb = () => new Promise(resolve => { const request = indexedDBFactory.deleteDatabase("dokantools-local-first"); request.onsuccess = request.onerror = request.onblocked = resolve; });
+  try {
+    await removeDb();
+    await saveLocalWorkspace(workspace);
+    await localFirstStore.saveProduct({ id: "phase-a-restore-product", workspace_id: workspace.id, name: "Synthetic item", unit: "Piece", unitPrice: "10.00", currency: "BDT", stock_tracking: true }, workspace.id);
+    await localFirstStore.recordOpeningStock({ id: "phase-a-restore-opening", workspaceId: workspace.id, productId: "phase-a-restore-product", quantity: "2", unitCostMinor: 500, currency: "BDT" });
+    const backup = await localFirstStore.exportBackup(workspace);
+
+    const invalid = structuredClone(backup);
+    invalid.workspace.map_url = "javascript:alert(1)";
+    await assert.rejects(localFirstStore.restoreBackup(invalid, workspace, "replace"), /INVALID_BACKUP_FORMAT/);
+    assert.equal((await localFirstStore.exportBackup(workspace)).workspace.name, workspace.name);
+    assert.equal((await localFirstStore.listStockMovements(workspace.id)).length, 1);
+
+    const interrupted = structuredClone(backup);
+    interrupted.workspace.name = "Must roll back synthetic name";
+    interrupted.data.stockMovements[0].valueDeltaMinor += 1;
+    await assert.rejects(localFirstStore.restoreBackup(interrupted, workspace, "replace"), /BACKUP_IMMUTABLE_RECORD_CONFLICT/);
+    const afterRollback = await localFirstStore.exportBackup(workspace);
+    assert.equal(afterRollback.workspace.name, workspace.name, "workspace write rolled back with the interrupted restore");
+    assert.equal(afterRollback.data.stockMovements[0].valueDeltaMinor, backup.data.stockMovements[0].valueDeltaMinor);
+
+    backup.workspace.name = "Recovered synthetic shop";
+    await localFirstStore.restoreBackup(backup, workspace, "replace");
+    assert.equal((await localFirstStore.exportBackup(workspace)).workspace.name, "Recovered synthetic shop");
+    assert.equal((await localFirstStore.listStockMovements(workspace.id)).length, 1);
+  } finally { await removeDb(); }
+});

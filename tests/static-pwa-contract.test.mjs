@@ -31,12 +31,18 @@ test("Quick Invoice is primary, browser-local, branded and draft-only", () => {
   const page = readFileSync("src/app/quick-invoice/page.tsx", "utf8");
   const header = readFileSync("src/components/Header.tsx", "utf8");
   const home = readFileSync("src/app/page.tsx", "utf8");
+  const store = readFileSync("src/lib/local-first-store.mjs", "utf8");
   assert.doesNotMatch(page, /@\/lib\/supabase|\/api\/invoices|recordCompletedSale|recordPurchaseReceipt/);
   assert.match(page, /normalizeLogoInBrowser/);
   assert.match(page, /validateGoogleMapsUrl/);
   assert.match(page, /QRCode\.toDataURL\(validUrl/);
   assert.match(page, /createDraftMemoPdf/);
   assert.match(page, /localFirstStore\.saveInvoice/);
+  assert.match(page, /Quick Invoice steps/);
+  assert.match(page, /Search drafts/);
+  assert.match(page, /duplicateDraft/);
+  assert.match(page, /Delete this saved draft\?/);
+  assert.match(store, /const DB_VERSION = 3;/, "Phase A keeps the existing IndexedDB version and record stores");
   assert.match(page, /stock_tracking: catalogTracksStock/);
   assert.match(page, /DRAFT ONLY · INVOICE ISSUANCE OFF/);
   assert.match(header, /pathname === "\/quick-invoice"/);
