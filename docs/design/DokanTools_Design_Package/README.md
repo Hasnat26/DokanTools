@@ -14,7 +14,7 @@ This package presents a visual direction for DokanTools as a mobile-first manage
 
 **Design prototype only — not connected to the DokanTools app, IndexedDB, Supabase, a map provider, or any cloud service.** All business names, products, addresses, quantities, costs, and totals are synthetic sample data. Some views illustrate a proposed future presentation and are not evidence that every screen or feature has shipped.
 
-See the repository root README for the current `main` branch product scope. This concept package is not evidence that its illustrated workflows are implemented. The current pilot creates sales memos and memo PDFs; it does not establish formal invoice issuance.
+The current project status at the time of this package is recorded in the directive. Invoice issuance remains OFF.
 
 ## Package contents
 
@@ -26,7 +26,7 @@ See the repository root README for the current `main` branch product scope. This
 
 ## Design intent
 
-The interface uses an original forest-green and warm-ivory identity, clear financial hierarchies, compact shop workflows, and responsive layouts. All language and visual assets are specific to DokanTools.
+The interface uses a confident forest-green and warm-ivory identity, clear financial hierarchies, compact shop workflows, and responsive layouts. It borrows the idea of a polished multi-screen repository presentation from ULTRON, while using original DokanTools language and visual design. It does not reuse ULTRON assets.
 
 ## Screen gallery
 

@@ -2,121 +2,110 @@
 
 # DokanTools
 
-### Mobile-first shop operations for small retailers
+### Practical, browser-based shop management for independent retailers
 
-DokanTools is a Supabase-backed pilot for managing shop inventory, sales memos, customer balances, and an optional public shop page.
+Track products, stock, purchase costs, completed sales, and operating expenses in a workspace stored in your browser. DokanTools is built for clear day-to-day shop workflows, with invoice issuance intentionally disabled.
 
-![Pilot build](https://img.shields.io/badge/Status-Pilot%20build-d89a36?style=for-the-badge)
-![Next.js](https://img.shields.io/badge/Next.js-15-111827?style=for-the-badge&logo=next.js)
-![Supabase](https://img.shields.io/badge/Supabase-Backend-3ecf8e?style=for-the-badge&logo=supabase&logoColor=white)
+[Open the local workspace](#quick-start) · [Explore the design concept](docs/design/DokanTools_Design_Package/DokanTools_UI_Preview.html) · [Report an issue](https://github.com/Hasnat26/DokanTools/issues)
 
-[Run locally](#run-locally) · [Explore the design concepts](#design-preview) · [Report an issue](https://github.com/Hasnat26/DokanTools/issues) · [Releases](https://github.com/Hasnat26/DokanTools/releases)
+<img src="docs/design/DokanTools_Design_Package/assets/social-preview-1280x640.png" alt="DokanTools repository cover design concept" width="100%" />
 
-<img src="docs/design/DokanTools_Design_Package/assets/social-preview-1280x640.png" alt="DokanTools visual design concept cover" width="100%" />
-
-<sub>Repository cover concept · not a screenshot of the current application</sub>
+![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs) ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript) ![License](https://img.shields.io/badge/License-see%20LICENSE-informational)
 
 </div>
 
----
+## At a glance
 
-## Overview
+- **Browser-local workspace:** products, stock movements, purchases, sales, expenses, and drafts are stored locally in the browser using IndexedDB.
+- **Inventory costing:** record opening stock and purchase receipts, allocate direct receipt costs, and follow moving weighted-average cost.
+- **Sales and profit:** record a completed sale as a separate action that updates stock and cost of goods sold (COGS); review gross and net profit for a date range.
+- **Currency selection:** choose a supported workspace currency before financial records are created. Amounts are never automatically converted, and currency becomes locked after financial history exists.
+- **Draft documents only:** save a draft and generate an A6 PDF. Invoice issuance is **OFF**; a draft or PDF is not an issued invoice.
 
-The current application is an online pilot built with Next.js and Supabase for small retailers. Shop accounts, inventory, sales memos, and customer ledger entries use the configured Supabase project. The concepts below illustrate a possible visual direction; they do not document the current interface or add functionality to the app.
+> **Data stays in this browser by default.** There is no built-in cross-device sync. Export backups and store them somewhere safe.
 
-## Current capabilities
+## Product tour
 
-- **Product catalog and stock:** manage catalog entries and stock items, set prices and expiry dates, review low-stock and expiry alerts, and record stock-count adjustments with a reason.
-- **Sales memos:** create a memo with product lines and an optional customer balance. The database transaction records the memo and applies the corresponding stock deduction together. Download the memo as a PDF or share its details through WhatsApp.
-- **Customer ledger:** record due and payment entries and review customer balances. A due recorded on a memo is linked to its customer ledger as part of the transaction.
-- **Optional public shop page:** shop owners control whether to publish the page and which products to show. The public product view shows product names, units, sale prices, and a stock-availability indicator; it does not show exact quantities, purchase prices, or customer balances.
+The images below are **design concepts with synthetic sample data**, not screenshots of the live application. The linked HTML preview is interactive, but it is not connected to DokanTools, its browser database, accounts, or cloud services.
 
-## Pilot status and limits
+**[Open the interactive design concept](docs/design/DokanTools_Design_Package/DokanTools_UI_Preview.html)** · [Read the design package](docs/design/DokanTools_Design_Package/README.md)
 
-| Status | Details |
+| Overview | Inventory |
 |---|---|
-| **Available in the pilot** | Supabase-backed catalog and stock management, stock adjustments, sale memos, customer due/payment entries, memo PDF generation, and owner-controlled public shop pages. |
-| **Limited** | The app needs a configured Supabase service for account and transaction workflows. Pending memo recovery supports retrying an uncertain operation; it is not a complete offline transaction queue. |
-| **Available with limits** | Each shop selects BDT (Bangladeshi taka), INR (Indian rupee), USD (US dollar), or EUR (euro) when it is created. Amounts show the ISO currency code and use two decimal places. Existing shops remain BDT. Currency is locked after shop creation; no conversion is performed. |
-| **Not included** | Purchase receipt costing, expense tracking, profit reporting, and formal invoice issuance are not available in the current application. A memo PDF is a sales memo, not an issued invoice. |
-| **Not included in this pilot** | Complete offline transaction sync, multi-branch workflows, OCR bill capture, automatic purchase orders, payment gateway integrations, and automated messaging integrations. |
+| ![Overview concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/01-overview.png) | ![Inventory concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/02-inventory.png) |
+| **Products** | **Purchase receipts** |
+| ![Products concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/03-products.png) | ![Purchases concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/04-purchases.png) |
+| **Sales and profit** | **Expenses** |
+| ![Sales and profit concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/05-sales-profit.png) | ![Expenses concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/06-expenses.png) |
+| **Invoice draft** | **Shop profile** |
+| ![Invoice draft concept with synthetic data; issuance is off](docs/design/DokanTools_Design_Package/assets/screenshots/07-invoice-draft.png) | ![Shop profile concept with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/08-shop-profile.png) |
 
-Treat this as a pilot, not a production-ready accounting or tax system. Apply database changes to a staging project and complete authenticated, privacy, and recovery checks before using real business records. The public page is opt-in; owners should review the information they publish.
+The [Social Preview cover](docs/design/DokanTools_Design_Package/assets/social-preview-1280x640.png) is a repository presentation image. The eight screens above are the product-tour gallery; neither image type represents live application output.
 
-## Design preview
+## What works today
 
-**Every screen in this gallery and the linked HTML preview is a synthetic design concept, not a live application screenshot.** Names, products, locations, amounts, and other sample data are fictional. The interactive preview runs independently and is not connected to DokanTools, Supabase, or shop data.
-
-[Open the interactive design concept](docs/design/DokanTools_Design_Package/DokanTools_UI_Preview.html) · [Read the design package notes](docs/design/DokanTools_Design_Package/README.md)
-
-| Overview concept | Inventory concept |
+| Area | Current status |
 |---|---|
-| ![Overview design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/01-overview.png) | ![Inventory design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/02-inventory.png) |
-| **Products concept** | **Purchase receipt concept** |
-| ![Products design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/03-products.png) | ![Purchase receipt design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/04-purchases.png) |
-| **Sales and profit concept** | **Expenses concept** |
-| ![Sales and profit design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/05-sales-profit.png) | ![Expenses design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/06-expenses.png) |
-| **Invoice draft concept** | **Shop profile concept** |
-| ![Invoice draft design preview with synthetic data; not an issued invoice](docs/design/DokanTools_Design_Package/assets/screenshots/07-invoice-draft.png) | ![Shop profile design preview with synthetic data](docs/design/DokanTools_Design_Package/assets/screenshots/08-shop-profile.png) |
+| Products and inventory | **Available** in the browser-local workspace: product catalogue, opening stock, stock movement history, and on-hand quantities. |
+| Purchases and costing | **Available:** purchase receipts, direct inbound-cost allocation, and moving weighted-average landed cost. |
+| Prices | **Available:** markup and round-up suggestions; the shop owner chooses and saves the catalogue price. |
+| Sales and profit | **Available:** explicitly record completed sales, post stock and COGS, record operating expenses, and view gross/net profit summaries. |
+| Currency | **Available with limits:** workspace selection and currency-precision formatting are supported. No exchange-rate lookup or conversion is performed. Existing BDT data and older backups retain their BDT meaning. |
+| Drafts and PDF | **Available as drafts:** save/load a local draft and generate an A6 PDF. **Invoice issuance is OFF.** Drafting and PDF generation do not update stock; recording a completed sale is a separate action. |
+| Backups | **Available:** export and import browser-local JSON backups. Imports with a different workspace currency are rejected rather than converted. Google Drive backup is optional and requires owner-authorized OAuth configuration. |
+| Cross-device synchronization | **Not available** for the browser-local workspace. Data is tied to the browser profile and device. |
+| Older account-backed routes | **Limited / separate:** legacy pages use their existing Supabase-backed behavior and assumptions; they are not the browser-local workspace. |
+| Corrections, returns, and invoice issuance | **Planned / gated:** these workflows require separate product design and approval. Invoice issuance remains disabled. |
 
-The [Social Preview cover](docs/design/DokanTools_Design_Package/assets/social-preview-1280x640.png) is repository artwork. Its decorative currency marks do not indicate currency conversion or multi-currency accounting in the application.
+Gross profit is completed-sale revenue minus COGS. Net profit is gross profit minus operating expenses for the selected period. These are shop-management summaries, not tax or statutory accounting reports.
 
-## Run locally
+## Quick start
 
 ### Requirements
 
 - Node.js 20 or newer
-- A Supabase project with email/password authentication configured
+- npm
 
-### Setup
-
-1. Install dependencies:
-
-   ```bash
-   npm install
-   ```
-
-2. Configure the Supabase schema and migrations for a development or staging project. For a new database, start with [`supabase/schema.sql`](supabase/schema.sql). For an existing database, follow the applicable migration sequence under [`supabase/migrations/`](supabase/migrations/).
-3. Copy `.env.local.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
-4. Start the development server:
-
-   ```bash
-   npm run dev
-   ```
-
-Open [http://localhost:3000](http://localhost:3000). Never put the Supabase service-role key in browser environment variables. The app uses the public anon key with row-level security and scoped database functions.
-
-### Verification commands
-
-These project checks do not require package downloads once Node.js is available:
+### Run locally
 
 ```bash
-npm test
-npm run verify:sql
-npm run perf
+npm ci
+npm run dev
 ```
 
-With dependencies installed, also run:
+Open [http://localhost:3000/local-invoice/](http://localhost:3000/local-invoice/). The browser-local workspace does not require Supabase credentials. Use synthetic records when evaluating the app.
+
+### Checks
 
 ```bash
 npm run lint
 npm run typecheck
+npm test
+npm run verify:sql
+npm run perf
 npm run build
 ```
 
-The SQL verification command checks source definitions; it is not a live database test. The performance script measures local helper calculations, not Supabase or PostgreSQL load. Validate database behavior against staging before a pilot.
-
-The currency migration adds a BDT base currency to existing shops without changing any stored amounts. Apply `supabase/migrations/20261218_shop_base_currency.sql` before using currency selection on an existing installation.
-
 ## Roadmap
 
-- Complete offline transaction handling and recovery before describing the app as usable without a network connection.
-- Validate database migrations, row-level privacy, and transaction recovery with authenticated staging accounts.
-- Design multi-branch, OCR, purchase-order, payment, and automated messaging workflows before implementation.
-- Keep the distinction between a sales memo and any future formal invoice workflow explicit.
+- Continue isolated browser QA for inventory, backup recovery, mobile workflows, and A6 draft output.
+- Design auditable correction, reversal, returns, and damaged-stock workflows before implementation.
+- Define identity, encryption, conflict handling, and recovery before considering cross-device synchronization.
+- Keep invoice issuance disabled until its product policy, authorization, and operational gates are approved.
+
+Related technical notes: [inventory and costing](docs/implementation/BATCH-02-INVENTORY-COSTING-DESIGN.md) · [local inventory foundation](docs/implementation/BATCH-02.1-LOCAL-INVENTORY-FOUNDATION.md) · [sales and expenses](docs/implementation/BATCH-02.2-LOCAL-SALES-AND-EXPENSES.md) · [workspace currency](docs/implementation/LOCAL-WORKSPACE-CURRENCY.md)
 
 ## Contributing
 
-Use [GitHub issues](https://github.com/Hasnat26/DokanTools/issues) to report bugs or propose focused changes. Include the relevant route and browser, and use synthetic data only. Do not post credentials, customer records, balances, or unredacted database exports.
+Bug reports and focused improvements are welcome. Use synthetic data in issue reports, include the route and browser, and never attach credentials, customer records, or an unredacted backup.
 
-See the [release history](https://github.com/Hasnat26/DokanTools/releases) for published versions.
+- [Report a bug or request an improvement](https://github.com/Hasnat26/DokanTools/issues)
+- [Contribution guide](CONTRIBUTING.md)
+- [License](LICENSE)
+- [Releases](https://github.com/Hasnat26/DokanTools/releases)
+
+If DokanTools is useful to you, [star the repository](https://github.com/Hasnat26/DokanTools).
+
+---
+
+This branch's README and design package appear on the repository's main page only after the branch is merged into the default branch.

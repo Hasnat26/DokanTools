@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>DokanTools Historical Backup Compatibility R4</title>
+<style>body{font:16px Arial;max-width:900px;margin:40px auto;padding:20px}button{padding:14px 24px;cursor:pointer}pre{background:#f1f5f9;padding:20px;white-space:pre-wrap}</style>
+</head>
+<body>
+<h1>Historical Backup Compatibility R4</h1>
+<p>Synthetic fixtures only. Loopback IndexedDB only. No cloud connection.</p>
+<button id="run">Run R4 Compatibility QA</button>
+<pre id="result">Waiting...</pre>
+<script type="module">
+import {
+  getOrCreateLocalWorkspace,
+  localFirstStore,
+} from "./local-first-store.mjs";
+import {
+  makeHistoricalBillingAdjustedBackup,
+  makeHistoricalV1AdditiveBackup,
+} from "./historical-backup-fixtures.mjs";
+
+const output = document.getElementById("result");
+const button = document.getElementById("run");
+button.onclick = async () => {
+  button.disabled = true;
+  output.textContent = "";
+  let passed = 0;
+  let failed = 0;
+  const log = value => { output.textContent += value + "\n"; };
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const canonical = value => Array.isArray(value) ? value.map(canonical) :
+    value !== null && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
+  const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+  const dbOpen = () => new Promise((resolve, reject) => {
+    const req = indexedDB.open("dokantools-local-first", 2);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  const persistedState = async () => {
+    const db = await dbOpen();
+    try {
+      const names = ["workspace", "invoices", "products", "customers", "purchaseReceipts", "stockMovements"];
+      const tx = db.transaction(names, "readonly");
+      const done = new Promise((resolve, reject) => {
+        tx.oncomplete = resolve; tx.onabort = tx.onerror = () => reject(tx.error);
+      });
+      const entries = await Promise.all(names.map(name => new Promise((resolve, reject) => {
+        const req = tx.objectStore(name).getAll();
+        req.onsuccess = () => resolve([name, req.result.sort((a,b) => String(a.id).localeCompare(String(b.id)))]);
+        req.onerror = () => reject(req.error);
+      })));
+      await done;
+      return Object.fromEntries(entries);
+    } finally { db.close(); }
+  };
+  const restoreExpectedSuccess = async (backup, target, mode) => {
+    const before = await persistedState();
+    try { await localFirstStore.restoreBackup(backup, target, mode); }
+    catch (error) {
+      const after = await persistedState();
+      assert(same(after, before), "failed restore changed workspace profiles or record stores");
+      throw error;
+    }
+  };
+  const check = async (name, fn) => {
+    try { await fn(); passed++; log("PASS: " + name); }
+    catch (error) { failed++; log("FAIL: " + name + " | " + error.message); }
+  };
+  const workspace = id => ({
+    id, name: "Synthetic Baseline", address: "QA", phone: "",
+    created_at: "2025-01-01T00:00:00.000Z", updated_at: "2025-01-01T00:00:00.000Z",
+  });
+  const makeBaseline = id => ({
+    schemaVersion: 1, exportedAt: "2025-01-01T00:00:00.000Z", workspace: workspace(id),
+    data: {
+      products: [{id:id+"-old-product",workspace_id:id,name:"Old Rice",unit:"kg",unitPrice:"2",created_at:"2025-01-01T00:00:00.000Z",updated_at:"2025-01-01T00:00:00.000Z"}],
+      customers: [{id:id+"-old-customer",workspace_id:id,name:"Old Customer",phone:"",created_at:"2025-01-01T00:00:00.000Z",updated_at:"2025-01-01T00:00:00.000Z"}],
+      invoices: [{id:id+"-old-invoice",workspace_id:id,status:"draft",revision:1,created_at:"2025-01-01T00:00:00.000Z",updated_at:"2025-01-01T00:00:00.000Z",shop:{name:"Synthetic Baseline",address:"QA",phone:""},customer:{name:"Old Customer",phone:""},lines:[{name:"Old Rice",quantity:"1",unit:"kg",unitPrice:"2"}],total_minor:200,pdf_artifact:null}],
+    },
+  });
+  try {
+    assert(location.hostname === "127.0.0.1", "Unexpected origin");
+    log("Origin: " + location.origin);
+    const initializedWorkspace = await getOrCreateLocalWorkspace();
+    assert(initializedWorkspace?.id, "Application workspace initialization failed");
+    log("Initialized application workspace: " + initializedWorkspace.id);
+    await persistedState();
+    const stamp = crypto.randomUUID();
+    for (const mode of ["merge", "replace"]) {
+      await check("R4 valid Batch 01 v1 baseline / " + mode, async () => {
+        const id = "r4-v1-" + stamp + "-" + mode;
+        const backup = makeBaseline(id);
+        await restoreExpectedSuccess(backup, backup.workspace, mode);
+        const state = await persistedState();
+        for (const name of ["invoices", "products", "customers"]) {
+          assert(state[name].some(row => row.id === backup.data[name][0].id), name + " baseline missing");
+        }
+      });
+      await check("R4 historical additive v1 fields restore and export / " + mode, async () => {
+        const id = "r4-additive-" + stamp + "-" + mode;
+        const backup = makeHistoricalV1AdditiveBackup(id);
+        const initialData = mode === "merge" ? makeBaseline(id) : null;
+        if (initialData) await restoreExpectedSuccess(initialData, initialData.workspace, "replace");
+        await restoreExpectedSuccess(backup, backup.workspace, mode);
+        const state = await persistedState();
+        const restoredWorkspace = state.workspace.find(row => row.id === id);
+        const restoredInvoice = state.invoices.find(row => row.id === backup.data.invoices[0].id);
+        assert(restoredWorkspace?.logo_data_url === backup.workspace.logo_data_url, "logo_data_url not preserved");
+        assert(restoredWorkspace?.paper_size === backup.workspace.paper_size, "paper_size not preserved");
+        assert(restoredWorkspace?.settings_version === 3, "settings_version not preserved");
+        for (const key of ["invoice_number", "invoice_number_assigned_at", "billing", "payment"]) {
+          assert(same(restoredInvoice?.[key], backup.data.invoices[0][key]), key + " not preserved");
+        }
+        const exported = await localFirstStore.exportBackup(restoredWorkspace);
+        assert(same(exported.workspace, restoredWorkspace), "exported workspace additive fields mismatch");
+        assert(same(exported.data.invoices.find(row => row.id === restoredInvoice.id), restoredInvoice), "exported invoice additive fields mismatch");
+        if (mode === "merge") {
+          for (const name of ["invoices", "products", "customers"]) {
+            assert(state[name].some(row => row.id === initialData.data[name][0].id), "merge dropped existing " + name);
+          }
+        }
+      });
+      await check("R4 billing-adjusted total exact rejection and full state preservation / " + mode, async () => {
+        const id = "r4-reject-" + stamp + "-" + mode;
+        const seed = makeHistoricalV1AdditiveBackup(id);
+        await restoreExpectedSuccess(seed, seed.workspace, "replace");
+        const before = await persistedState();
+        const invalid = makeHistoricalBillingAdjustedBackup(id);
+        let rejection;
+        try { await localFirstStore.restoreBackup(invalid, invalid.workspace, mode); }
+        catch (error) { rejection = error; }
+        assert(rejection, "invalid restore unexpectedly succeeded");
+        assert(rejection.message === "INVALID_BACKUP_INVOICE", "expected INVALID_BACKUP_INVOICE, got " + rejection.message);
+        const after = await persistedState();
+        assert(same(after, before), "workspace profiles or record stores changed after rejected restore");
+      });
+    }
+  } catch (error) { failed++; log("SETUP FAILURE: " + error.message); }
+  log("");
+  log("Passed: " + passed);
+  log("Failed: " + failed);
+  log("Total: " + (passed + failed));
+  log("RESULT: " + (failed === 0 && passed === 6 ? "PASS" : "FAIL"));
+  log("Production data/cloud connections: none");
+};
+</script>
+</body>
+</html>

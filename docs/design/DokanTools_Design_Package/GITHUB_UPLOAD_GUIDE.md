@@ -1,6 +1,6 @@
 # GitHub Visual Upload Guide
 
-This guide describes the cover and gallery assets in this design package. The cover and screens are presentation artwork, not screenshots of the current application.
+This guide is for the DokanTools design package. The package is not yet a GitHub commit; first keep the ZIP in Downloads and use the separate Codex handoff prompt to add the reviewed package to the repository branch.
 
 ## One cover image: Social Preview
 
@@ -10,7 +10,7 @@ Use this file for the repository's Social Preview setting:
 
 It is a 1280 × 640 PNG. Upload it from the GitHub repository's **Settings → General → Social preview → Edit → Upload an image** section. GitHub's upload field expects a local file selection; do not paste a `sandbox:` or Library link into it.
 
-The currency marks in this cover are decorative. The current `main` application displays amounts in Bangladeshi taka and does not provide multi-currency accounting or conversion. The preview's currency selector only changes synthetic sample formatting.
+The currency marks in this cover are decorative brand imagery for the international design direction. They do not mean the current application already supports multi-currency. If the image will be used as a factual feature claim, wait for the currency feature to be implemented or replace those marks first.
 
 The Social Preview is one cover image shown when people share or view the repository link. It is not the full product tour.
 
@@ -22,4 +22,4 @@ The Social Preview is one cover image shown when people share or view the reposi
 
 ## Visibility on the repository page
 
-Uploading the Social Preview changes a repository setting; committing this image does not upload it automatically. The README and package files appear on the repository landing page when they are present on the default branch. Changes on another branch remain visible on that branch until the default branch is updated.
+The Social Preview is a repository setting and can be uploaded without merging the development branch. The README and package files pushed to a non-default branch are visible on that branch, but they do not replace the repository's default-branch README until an authorized merge updates the default branch.

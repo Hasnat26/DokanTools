@@ -8,19 +8,19 @@
 
 ## 1. Decision
 
-The PO confirms the previously established Bangla food-bill mockup as the standard DokanTools invoice format for small Bangladesh food shops, hotels, and restaurants.
+The PO confirmed the previously established Bangla-language food-bill mockup as the standard DokanTools invoice format for small food shops, hotels, and restaurants in Bangladesh. The approved mockup's labels and footer were in Bangla; this is a historical product decision. Repository documentation and application-generated text are now maintained in English.
 
-This replaces the generic English invoice layout previously suggested. Do not substitute a generic invoice format.
+This decision replaced the generic English invoice layout previously suggested. The record does not authorize replacing the approved layout with a generic invoice format.
 
 ## 2. PO-confirmed invoice layout
 
-Illustrative structure:
+Illustrative structure, expressed in English here:
 
 - Shop name
 - Shop address
 - Mobile number
 - Google Maps shop location
-- Heading: **খাবারের বিল**
+- Heading: **Food Bill** (the approved mockup heading was in Bangla)
 - Bill number
 - Date
 - Time
@@ -29,36 +29,36 @@ Illustrative structure:
 - Price
 - Total bill amount
 - QR code for bill verification / bill details
-- Footer: **ধন্যবাদ, আবার আসবেন!**
+- Footer: **Thank you; please visit again!** (the approved mockup footer was in Bangla)
 
 Example:
 
 ```text
-দোকানের নাম
-দোকানের ঠিকানা
-মোবাইল: 01XXXXXXXXX
+Shop name
+Shop address
+Mobile: 01XXXXXXXXX
 Google Maps Location
 
-খাবারের বিল
+Food Bill
 
 Bill No: 0001
-তারিখ: DD-MM-YYYY
-সময়: HH:MM
+Date: DD-MM-YYYY
+Time: HH:MM
 
-খাবার/আইটেম       পরিমাণ       মূল্য
-ভাত                    1          ৳30
-মুরগির মাংস            1          ৳120
+Food/Item             Quantity       Price
+Rice                       1          ৳30
+Chicken                    1          ৳120
 
-মোট বিল
+Total Bill
 ৳150
 
 Bill Verification / Bill Details QR
-বিল যাচাই / বিলের বিস্তারিত
+Bill verification / bill details
 
-ধন্যবাদ, আবার আসবেন!
+Thank you; please visit again!
 ```
 
-The shop details, bill number, food items, and amounts above are examples only.
+The shop details, bill number, food items, and amounts above are examples only. English translations are provided for documentation readability; they do not revise the historical PO decision.
 
 ## 3. Bill QR and shop QR are distinct
 
@@ -79,11 +79,11 @@ The QR implementation remains a technical design matter. Offline-generated bill 
 | Decision | Status |
 |---|---|
 | Bangla food-bill invoice layout | PO-confirmed |
-| “খাবারের বিল” heading | PO-confirmed |
+| Food Bill heading (approved wording was in Bangla) | PO-confirmed |
 | Shop name, address, mobile, Google Maps location | PO-confirmed |
 | Bill number, date, time | PO-confirmed |
 | Food/item, quantity, price, total | PO-confirmed |
-| “ধন্যবাদ, আবার আসবেন!” footer | PO-confirmed |
+| Thank-you footer (approved wording was in Bangla) | PO-confirmed |
 | Bill verification/details QR | PO-confirmed |
 | Shop promotional QR as a substitute for bill QR | Not accepted |
 | QR technical implementation/offline verification | Pending technical design |

@@ -6,13 +6,13 @@ create table if not exists public.shops (
   user_id uuid not null references auth.users(id) on delete cascade,
   shop_name text not null,
   shop_type text not null default 'grocery' check (shop_type in ('grocery','pharmacy','food','salon','general')),
-  currency_code text not null default 'BDT' check (currency_code in ('BDT','INR','USD','EUR')),
   owner_name text,
   phone text,
   address text,
   map_link text,
   logo_url text,
   plan text not null default 'free' check (plan in ('free','pro')),
+  currency_code text not null default 'BDT' check (currency_code in ('BDT','INR','USD','EUR')),
   usage_count integer not null default 0,
   created_at timestamptz not null default now()
 );
@@ -1168,7 +1168,60 @@ begin
 end;
 $$;
 
--- Shop-level base currency is additive to the reliability schema above.
+-- DokanTools V1: shop-scoped catalogue categories.
+create table if not exists public.item_categories (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  name text not null,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  unique (shop_id, name)
+);
+
+alter table public.item_catalog
+  add column if not exists category_id uuid references public.item_categories(id) on delete set null;
+
+alter table public.item_categories enable row level security;
+drop policy if exists "owner manages item categories" on public.item_categories;
+create policy "owner manages item categories" on public.item_categories
+  for all to authenticated
+  using (exists (
+    select 1 from public.shops s where s.id = item_categories.shop_id and s.user_id = auth.uid()
+  ))
+  with check (exists (
+    select 1 from public.shops s where s.id = item_categories.shop_id and s.user_id = auth.uid()
+  ));
+
+grant select, insert, update, delete on public.item_categories to authenticated;
+
+-- Shop base currency integration
+-- Shop-level base currency. Existing shops receive BDT without changing any amounts.
+alter table public.shops
+  add column if not exists currency_code text not null default 'BDT';
+
+update public.shops
+set currency_code = 'BDT'
+where currency_code is null;
+
+alter table public.shops
+  alter column currency_code set default 'BDT',
+  alter column currency_code set not null;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'shops_currency_code_check'
+      and conrelid = 'public.shops'::regclass
+  ) then
+    alter table public.shops
+      add constraint shops_currency_code_check
+      check (currency_code in ('BDT', 'INR', 'USD', 'EUR'));
+  end if;
+end $$;
+
+-- Currency is selected at shop creation and is immutable afterward. The current
+-- transaction records do not carry independent currency snapshots.
 create or replace function public.prevent_shop_currency_change()
 returns trigger
 language plpgsql
@@ -1187,8 +1240,11 @@ create trigger shops_currency_immutable
 before update of currency_code on public.shops
 for each row execute function public.prevent_shop_currency_change();
 
+-- The shop creator may insert the selected currency, but authenticated users
+-- do not receive UPDATE permission on this column.
 grant insert (currency_code) on public.shops to authenticated;
 
+-- Append the non-sensitive ISO code to the existing narrow, opt-in public view.
 create or replace view public.public_shop_profiles with (security_barrier = true) as
 select id, shop_name, owner_name, phone, address, map_link, logo_url, created_at, currency_code
 from public.shops

@@ -2,6 +2,7 @@
   "name": "dokantools",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -11,9 +12,18 @@
     "verify:sql": "node scripts/verify-sql.mjs",
     "perf": "node scripts/performance-benchmark.mjs",
     "verify": "npm run lint && npm run typecheck && npm run test && npm run verify:sql && npm run perf",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:invoice:postgres": "bash scripts/test-invoice-postgres.sh",
+    "demo:draft-memo": "node scripts/serve-draft-memo-demo.mjs",
+    "finalize:draft-memo:pdf": "node scripts/finalize-a6-pdf.mjs",
+    "verify:draft-memo:pdf": "node scripts/verify-a6-pdf.mjs",
+    "verify:preview": "node scripts/verify-cloudflare-preview.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^8.3.8",
+    "@capacitor/core": "^8.3.8",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3",
     "@supabase/supabase-js": "^2.45.4",
     "jspdf": "^4.2.1",
     "next": "15.5.28",
@@ -22,6 +32,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.3.8",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19.3.0",
@@ -29,11 +40,23 @@
     "autoprefixer": "^10.4.20",
     "eslint": "^8",
     "eslint-config-next": "15.5.28",
+    "fake-indexeddb": "^6.2.9",
     "postcss": "8.5.23",
     "tailwindcss": "^3.4.14",
     "typescript": "^5"
   },
   "overrides": {
-    "postcss": "$postcss"
+    "postcss": "$postcss",
+    "postcss-selector-parser": "6.1.5",
+    "@typescript-eslint/eslint-plugin": "8.73.0",
+    "@typescript-eslint/parser": "8.73.0",
+    "@typescript-eslint/project-service": "8.73.0",
+    "@typescript-eslint/scope-manager": "8.73.0",
+    "@typescript-eslint/tsconfig-utils": "8.73.0",
+    "@typescript-eslint/type-utils": "8.73.0",
+    "@typescript-eslint/types": "8.73.0",
+    "@typescript-eslint/typescript-estree": "8.73.0",
+    "@typescript-eslint/utils": "8.73.0",
+    "@typescript-eslint/visitor-keys": "8.73.0"
   }
 }

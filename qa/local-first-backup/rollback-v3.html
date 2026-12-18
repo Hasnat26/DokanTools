@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>DokanTools - Rollback QA R3</title>
+<style>
+body{font:16px Arial;max-width:900px;margin:40px auto;padding:20px}
+button{padding:14px 24px;cursor:pointer}
+pre{background:#f1f5f9;padding:20px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>DokanTools - Rollback QA R3</h1>
+<p>Synthetic data only. No cloud connection.</p>
+<button id="run">Run Regression and Rollback</button>
+<pre id="result">Waiting...</pre>
+
+<script type="module">
+import {
+    localFirstStore,
+    getOrCreateLocalWorkspace
+} from "./local-first-store.mjs";
+
+const output = document.getElementById("result");
+const button = document.getElementById("run");
+
+button.onclick = async () => {
+    button.disabled = true;
+    output.textContent = "";
+
+    let passed = 0;
+    let failed = 0;
+
+    const log = s => output.textContent += s + "\n";
+
+    const assert = (condition, message) => {
+        if (!condition) throw new Error(message);
+    };
+
+    const clone = value =>
+        JSON.parse(JSON.stringify(value));
+
+    const canonical = value => {
+        if (Array.isArray(value)) {
+            return value.map(canonical);
+        }
+
+        if (value !== null &&
+            typeof value === "object") {
+            return Object.fromEntries(
+                Object.keys(value)
+                    .sort()
+                    .map(key => [
+                        key, canonical(value[key])
+                    ])
+            );
+        }
+
+        return value;
+    };
+
+    const same = (actual, expected) => {
+        const a = JSON.stringify(canonical(actual));
+        const b = JSON.stringify(canonical(expected));
+
+        if (a !== b) {
+            log("EXPECTED:");
+            log(JSON.stringify(expected, null, 2));
+            log("ACTUAL:");
+            log(JSON.stringify(actual, null, 2));
+        }
+
+        return a === b;
+    };
+
+    const test = async (name, fn) => {
+        try {
+            await fn();
+            passed++;
+            log("PASS: " + name);
+        } catch (error) {
+            failed++;
+            log("FAIL: " + name + " | " + error.message);
+        }
+    };
+
+    const expectReject = async (fn, expectedCode) => {
+        let rejection = null;
+
+        try {
+            await fn();
+        } catch (error) {
+            rejection = error;
+            log("  Rejection: " + error.message);
+        }
+
+        assert(rejection, "Restore unexpectedly succeeded");
+
+        assert(
+            rejection.message === expectedCode,
+            "Expected " + expectedCode +
+            ", received " + rejection.message
+        );
+    };
+
+    try {
+        assert(location.hostname === "127.0.0.1",
+            "Unexpected origin");
+
+        log("Origin: " + location.origin);
+        log("Checkpoint: f0eeb67 | QA Revision 3");
+        log("");
+
+        const stamp = crypto.randomUUID();
+
+        const oldTime = "2025-01-01T00:00:00.000Z";
+        const newTime = "2026-01-01T00:00:00.000Z";
+
+        const workspace = id => ({
+            id,
+            name: "Synthetic Shop " + id,
+            address: "QA",
+            phone: "",
+            created_at: oldTime,
+            updated_at: oldTime
+        });
+
+        const A = workspace("qa-a-" + stamp);
+        const B = workspace("qa-b-" + stamp);
+
+        const makeBackup = (ws, prefix) => ({
+            schemaVersion: 1,
+            exportedAt: oldTime,
+            workspace: clone(ws),
+            data: {
+                products: [{
+                    id: prefix + "-product",
+                    workspace_id: ws.id,
+                    name: "QA Rice",
+                    unit: "kg",
+                    unitPrice: "25.50",
+                    created_at: oldTime,
+                    updated_at: oldTime
+                }],
+                customers: [{
+                    id: prefix + "-customer",
+                    workspace_id: ws.id,
+                    name: "QA Customer",
+                    phone: "",
+                    created_at: oldTime,
+                    updated_at: oldTime
+                }],
+                invoices: [{
+                    id: prefix + "-invoice",
+                    workspace_id: ws.id,
+                    status: "draft",
+                    revision: 1,
+                    created_at: oldTime,
+                    updated_at: oldTime,
+                    shop: {
+                        name: ws.name,
+                        address: "QA",
+                        phone: ""
+                    },
+                    customer: {
+                        name: "QA Customer",
+                        phone: ""
+                    },
+                    lines: [{
+                        name: "QA Rice",
+                        quantity: "2",
+                        unit: "kg",
+                        unitPrice: "25.50"
+                    }],
+                    total_minor: 5100,
+                    pdf_artifact: null
+                }]
+            }
+        });
+
+        const snapshot = async ws =>
+            (await localFirstStore.exportBackup(ws)).data;
+
+        const initial = await getOrCreateLocalWorkspace();
+        const initialData = await snapshot(initial);
+
+        assert(
+            Object.values(initialData)
+                .every(records => records.length === 0),
+            "Test origin is not empty"
+        );
+
+        const backupA = makeBackup(A, stamp + "-a");
+        const backupB = makeBackup(B, stamp + "-b");
+
+        await localFirstStore.restoreBackup(
+            backupA, A, "merge"
+        );
+
+        await localFirstStore.restoreBackup(
+            backupB, B, "merge"
+        );
+
+        const seededA = await snapshot(A);
+        const seededB = await snapshot(B);
+
+        await test("RT-02 Valid restore and readback", async () => {
+            assert(same(seededA, backupA.data),
+                "Workspace A readback mismatch");
+
+            assert(same(seededB, backupB.data),
+                "Workspace B readback mismatch");
+        });
+
+        await test("RT-03 Merge timestamp protection", async () => {
+            const newer = clone(backupA);
+            newer.data.products[0].name = "QA Updated Rice";
+            newer.data.products[0].updated_at = newTime;
+
+            await localFirstStore.restoreBackup(
+                newer, A, "merge"
+            );
+
+            await localFirstStore.restoreBackup(
+                backupA, A, "merge"
+            );
+
+            const result = await snapshot(A);
+
+            assert(
+                result.products[0].name === "QA Updated Rice",
+                "Older backup overwrote newer product"
+            );
+
+            assert(same(await snapshot(B), seededB),
+                "Workspace B changed");
+        });
+
+        await test("RT-04 Replace isolation", async () => {
+            const replacement =
+                makeBackup(A, stamp + "-replacement");
+
+            await localFirstStore.restoreBackup(
+                replacement, A, "replace"
+            );
+
+            assert(
+                same(await snapshot(A), replacement.data),
+                "Replace result mismatch"
+            );
+
+            assert(same(await snapshot(B), seededB),
+                "Replace affected workspace B");
+        });
+
+        const stores = [
+            ["RT-05", "products"],
+            ["RT-06", "customers"],
+            ["RT-07", "invoices"]
+        ];
+
+        for (const [id, store] of stores) {
+            for (const mode of ["merge", "replace"]) {
+                await test(
+                    id + " " + store + " collision / " + mode,
+                    async () => {
+                        const beforeA = await snapshot(A);
+                        const beforeB = await snapshot(B);
+
+                        const collision = makeBackup(
+                            A, crypto.randomUUID()
+                        );
+
+                        collision.data[store][0].id =
+                            backupB.data[store][0].id;
+
+                        await expectReject(() =>
+                            localFirstStore.restoreBackup(
+                                collision, A, mode
+                            ), "WORKSPACE_MISMATCH"
+                        );
+
+                        assert(
+                            same(await snapshot(A), beforeA),
+                            "Target workspace changed"
+                        );
+
+                        assert(
+                            same(await snapshot(B), beforeB),
+                            "Foreign workspace changed"
+                        );
+                    }
+                );
+            }
+        }
+
+        await test("RT-08 Invalid backup rejection", async () => {
+            const beforeA = await snapshot(A);
+            const beforeB = await snapshot(B);
+
+            const invalid = clone(backupA);
+            invalid.data.products[0].unitPrice = "0";
+
+            await expectReject(() =>
+                localFirstStore.restoreBackup(
+                    invalid, A, "replace"
+                ), "INVALID_BACKUP_PRODUCT"
+            );
+
+            assert(same(await snapshot(A), beforeA),
+                "Invalid restore changed workspace A");
+
+            assert(same(await snapshot(B), beforeB),
+                "Invalid restore changed workspace B");
+        });
+
+        await test("RT-09 Late collision preserves records", async () => {
+            const beforeA = await snapshot(A);
+            const beforeB = await snapshot(B);
+
+            const invalid = makeBackup(
+                A, crypto.randomUUID()
+            );
+
+            invalid.data.invoices[0].id =
+                backupB.data.invoices[0].id;
+
+            await expectReject(() =>
+                localFirstStore.restoreBackup(
+                    invalid, A, "replace"
+                ), "WORKSPACE_MISMATCH"
+            );
+
+            assert(same(await snapshot(A), beforeA),
+                "Rejected replace removed target records");
+
+            assert(same(await snapshot(B), beforeB),
+                "Rejected replace changed foreign records");
+        });
+
+
+        // QA R3: Read persisted workspace profiles and records
+        // directly, without relying on exportBackup metadata.
+
+        const persistedState = async () => {
+            const db = await new Promise((resolve, reject) => {
+                const req = indexedDB.open(
+                    "dokantools-local-first", 2
+                );
+
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+
+            try {
+                const names = [
+                    "workspace",
+                    "invoices",
+                    "products",
+                    "customers",
+                    "purchaseReceipts",
+                    "stockMovements"
+                ];
+
+                const tx = db.transaction(names, "readonly");
+
+                const completion = new Promise(
+                    (resolve, reject) => {
+                        tx.oncomplete = resolve;
+                        tx.onabort = tx.onerror = () =>
+                            reject(tx.error);
+                    }
+                );
+
+                const requests = names.map(name =>
+                    new Promise((resolve, reject) => {
+                        const req = tx.objectStore(name).getAll();
+
+                        req.onsuccess = () => {
+                            const rows = req.result.sort(
+                                (a, b) =>
+                                    a.id.localeCompare(b.id)
+                            );
+
+                            resolve([name, rows]);
+                        };
+
+                        req.onerror = () => reject(req.error);
+                    })
+                );
+
+                const [entries] = await Promise.all([
+                    Promise.all(requests),
+                    completion
+                ]);
+
+                return Object.fromEntries(entries);
+            } finally {
+                db.close();
+            }
+        };
+
+        for (const mode of ["merge", "replace"]) {
+
+            await test(
+                "RT-10 Forced transaction rollback / " + mode,
+                async () => {
+                    const before = await persistedState();
+
+                    const incoming = makeBackup(
+                        A, crypto.randomUUID()
+                    );
+
+                    incoming.workspace.name =
+                        "QA Changed Profile";
+
+                    incoming.workspace.updated_at = newTime;
+
+                    const originalPut =
+                        IDBObjectStore.prototype.put;
+
+                    const originalAdd =
+                        IDBObjectStore.prototype.add;
+
+                    const successfulWrites = [];
+
+                    let injected = false;
+                    let requestError = null;
+                    let aborted = false;
+                    let committed = false;
+                    let rejection = null;
+
+                    IDBObjectStore.prototype.put =
+                        function (...args) {
+
+                            const request = originalPut.apply(
+                                this, args
+                            );
+
+                            const storeName = this.name;
+
+                            request.addEventListener(
+                                "success",
+                                () => {
+                                    successfulWrites.push(
+                                        storeName
+                                    );
+                                }
+                            );
+
+                            if (
+                                storeName === "customers" &&
+                                !injected
+                            ) {
+                                injected = true;
+
+                                const tx = this.transaction;
+
+                                tx.addEventListener(
+                                    "abort",
+                                    () => { aborted = true; }
+                                );
+
+                                tx.addEventListener(
+                                    "complete",
+                                    () => { committed = true; }
+                                );
+
+                                // The preceding put creates this ID.
+                                // A second add with the same ID must
+                                // fail with ConstraintError.
+
+                                const failure = originalAdd.call(
+                                    this, args[0]
+                                );
+
+                                failure.addEventListener(
+                                    "error",
+                                    () => {
+                                        requestError =
+                                            failure.error?.name;
+                                    }
+                                );
+                            }
+
+                            return request;
+                        };
+
+                    try {
+                        await localFirstStore.restoreBackup(
+                            incoming, A, mode
+                        );
+                    } catch (error) {
+                        rejection = error;
+                    } finally {
+                        IDBObjectStore.prototype.put =
+                            originalPut;
+                    }
+
+                    const after = await persistedState();
+
+                    log(
+                        "  Successful writes before rollback: " +
+                        successfulWrites.join(", ")
+                    );
+
+                    log(
+                        "  Injected request error: " +
+                        requestError
+                    );
+
+                    log(
+                        "  Application rejection: " +
+                        (rejection?.message || "NONE")
+                    );
+
+                    log("  Transaction aborted: " + aborted);
+                    log("  Transaction committed: " + committed);
+
+                    assert(injected, "Failure was not injected");
+
+                    assert(
+                        requestError === "ConstraintError",
+                        "Unexpected injected request error"
+                    );
+
+                    assert(
+                        successfulWrites.includes("workspace") &&
+                        successfulWrites.includes("invoices") &&
+                        successfulWrites.includes("products"),
+                        "Earlier successful writes not proven"
+                    );
+
+                    assert(rejection, "Restore did not reject");
+
+                    assert(
+                        aborted && !committed,
+                        "Transaction did not abort correctly"
+                    );
+
+                    assert(
+                        same(after, before),
+                        "Persisted database changed after rollback"
+                    );
+
+                    log("  Workspace profiles preserved");
+                    log("  All record stores preserved");
+                    log("  Foreign workspace preserved");
+
+                    // Retry without fault injection.
+
+                    await localFirstStore.restoreBackup(
+                        incoming, A, mode
+                    );
+
+                    const recovered = await persistedState();
+
+                    const actualWorkspace =
+                        recovered.workspace.find(
+                            row => row.id === A.id
+                        );
+
+                    assert(
+                        actualWorkspace?.name ===
+                            incoming.workspace.name,
+                        "Retry workspace update failed"
+                    );
+
+                    for (const name of [
+                        "invoices",
+                        "products",
+                        "customers"
+                    ]) {
+                        const incomingRecord =
+                            incoming.data[name][0];
+
+                        const restored =
+                            recovered[name].find(
+                                row => row.id === incomingRecord.id
+                            );
+
+                        assert(
+                            restored &&
+                            same(restored, incomingRecord),
+                            "Retry failed for " + name
+                        );
+
+                        const foreignBefore =
+                            before[name].filter(
+                                row => row.workspace_id === B.id
+                            );
+
+                        const foreignAfter =
+                            recovered[name].filter(
+                                row => row.workspace_id === B.id
+                            );
+
+                        assert(
+                            same(foreignAfter, foreignBefore),
+                            "Retry changed foreign " + name
+                        );
+
+                        if (mode === "replace") {
+                            assert(
+                                recovered[name].filter(
+                                    row => row.workspace_id === A.id
+                                ).length === 1,
+                                "Retry replace retained old records"
+                            );
+                        }
+                    }
+
+                    assert(
+                        same(
+                            recovered.workspace.find(
+                                row => row.id === B.id
+                            ),
+                            before.workspace.find(
+                                row => row.id === B.id
+                            )
+                        ),
+                        "Retry changed foreign workspace profile"
+                    );
+
+                    log("  Successful retry verified");
+                }
+            );
+        }
+    } catch (error) {
+        failed++;
+        log("SETUP FAILURE: " + error.message);
+    }
+
+    log("");
+    log("=== REGRESSION SUMMARY ===");
+    log("Passed: " + passed);
+    log("Failed: " + failed);
+    log("Total: " + (passed + failed));
+
+    log("RESULT: " +
+        (failed === 0 && passed === 13 ? "PASS" : "FAIL"));
+
+    log("Independent QA: PENDING");
+    log("Rollback cases included: Merge and Replace");
+};
+</script>
+</body>
+</html>

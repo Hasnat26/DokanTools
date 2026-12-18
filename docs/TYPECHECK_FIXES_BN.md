@@ -1,15 +1,15 @@
 # DokanTools — TypeScript Check Fixes
 
-এই প্যাকেজে Windows-এ দেখা তিনটি TypeScript error সংশোধন করা হয়েছে।
+This package fixes three TypeScript errors observed on Windows.
 
-1. `dashboard/baki/page.tsx`: `items_json` null/undefined হতে পারে—`Array.isArray` guard দিয়ে রেন্ডার করার আগে array যাচাই করা হয়।
-2. `dashboard/stock/page.tsx`: Supabase RPC result-এর `data`-কে প্রত্যাশিত result shape-এ narrow করা হয়েছে; `result_stock_id` ব্যবহারের আগে nullable result যাচাই করা হয়।
+1. `dashboard/baki/page.tsx`: `items_json` may be null/undefined; an `Array.isArray` guard checks it before rendering.
+2. `dashboard/stock/page.tsx`: the Supabase RPC result `data` is narrowed to the expected result shape; the nullable result is checked before using `result_stock_id`.
 
-## যাচাই
+## Verification
 
-এই প্যাকেজে উৎস কোড পরিবর্তন করা হয়েছে। ZIP তৈরি করার আগে domain tests (`npm run test`) এবং SQL source check (`npm run verify:sql`) চালানো হয়েছে। পূর্ণ `tsc --noEmit`, Next.js build এবং live Supabase/PostgreSQL integration test চালানোর প্রমাণ না পাওয়া পর্যন্ত এগুলোকে pass বলা যাবে না।
+Source code was changed in this package. Before the ZIP was created, domain tests (`npm run test`) and the SQL source check (`npm run verify:sql`) were run. These checks must not be described as passing until there is evidence for a full `tsc --noEmit`, Next.js build, and live Supabase/PostgreSQL integration test.
 
-## Windows-এ পরবর্তী ধাপ
+## Next steps on Windows
 
 ```powershell
 npm.cmd run typecheck

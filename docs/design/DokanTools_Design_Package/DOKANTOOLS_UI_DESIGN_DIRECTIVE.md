@@ -22,11 +22,11 @@ Core ideas:
 - **See operating profit clearly:** gross profit and net profit have visible, plain-language formulas.
 - **Protect shop information:** location, logo, contact details, and public QR controls are explicit.
 
-## 2. Verified implementation boundary on `main`
+## 2. Verified implementation boundary at package creation
 
-The `main` branch contains an online, Supabase-backed pilot. Its current workflows include product catalog and stock management, stock adjustments, sales memos, customer due/payment entries, memo PDF generation, and owner-controlled public shop pages. Amounts are displayed in Bangladeshi taka. The app does not provide multi-currency accounting or currency conversion. The memo PDF is not evidence of formal invoice issuance.
+The project handoff reported Batch 02.2 at commit `2a1a8236d98b3444035de4887c5284df9ec5e884`. Local-first inventory, purchases, explicit completed sales, COGS, operating expenses, and date-range gross/net profit have been implemented in the browser workflow. Invoice issuance remains OFF. Multi-currency support is not implemented; existing local financial amounts are BDT. The interactive HTML in this design package uses synthetic values and is disconnected from the app.
 
-This package is a separate visual concept. Its inventory, purchase, profit, expense, invoice-draft, and shop-profile screens use synthetic values and do not connect to the current app, Supabase, or shop data. They must not be described as implemented features. See the repository root README for the current pilot scope and limitations.
+Legacy shop profile, logo, location/map, and public QR behavior must be checked against current code before being described as local-first or included in any live-demo claim. This package shows the intended customer-facing presentation for those workflows as a concept only.
 
 ## 3. Visual identity
 
@@ -73,7 +73,7 @@ Each section must have an obvious page title, one main task, and a visible statu
 
 - Saving/editing a draft preserves product and price snapshots and does not change stock.
 - Recording a completed sale is a separate, explicit confirmation action. It atomically records the sale, stock movements, and COGS; retries cannot post twice.
-- A completed sale is not a formal invoice. The current pilot creates sales memos; this concept does not claim formal invoice issuance.
+- A completed sale is not an issued invoice. Invoice issuance remains OFF.
 
 ### Profit and expenses
 
@@ -124,7 +124,7 @@ Use real screenshots of the running app only for implemented screens. Use the st
 2. Inspect current app architecture, current source, and the project’s product decisions before implementation.
 3. Map each screen to an existing route or approved new local-first route; identify legacy/Supabase-only sections honestly.
 4. Implement interactions and backend/storage behavior before relying on decorative states.
-5. Preserve the current Supabase tenant isolation, row-level security, transaction, and retry guarantees. Define any offline, backup, or formal invoice workflow before implementation.
+5. Preserve IndexedDB workspace isolation, backup compatibility, and invoice-issuance guard.
 6. Add focused unit and browser tests for each real workflow and migration.
 7. Re-run the visual tour and verify keyboard/mobile behavior before publishing.
 

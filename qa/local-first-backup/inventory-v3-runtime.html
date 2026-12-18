@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>DokanTools Batch 02 Local Inventory Workflow Browser QA</title>
+<style>body{font:16px Arial;max-width:1000px;margin:32px auto;padding:20px}pre{background:#f1f5f9;padding:18px;white-space:pre-wrap}</style>
+</head>
+<body>
+<h1>Batch 02 Local Inventory Workflow Runtime QA</h1>
+<p>Loopback-only synthetic IndexedDB regression. No production data or cloud connection.</p>
+<pre id="result">RUNNING</pre>
+<script type="module">
+import { localFirstStore, getOrCreateLocalWorkspace, saveLocalWorkspace } from "./local-first-store.mjs";
+import { calculateReceiptCostAllocation, calculateMovingWeightedAverage, suggestSellingPrice } from "./local-inventory-domain.mjs";
+import { createLocalInvoiceDraft, validateLocalBackup } from "./local-first-invoice.mjs";
+import { makeHistoricalV1AdditiveBackup } from "./historical-backup-fixtures.mjs";
+import { INVOICE_ISSUANCE_ENABLED, assertInvoiceIssuanceDisabled } from "./invoice-issuance-guard.mjs";
+
+const output = document.getElementById("result");
+const lines = [];
+const log = value => { lines.push(value); output.textContent = lines.join("\n"); };
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+const equal = (actual, expected, message) => assert(JSON.stringify(canonical(actual)) === JSON.stringify(canonical(expected)), message + "; actual=" + JSON.stringify(actual) + "; expected=" + JSON.stringify(expected));
+const requestValue = request => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+const txDone = tx => new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed")); });
+
+async function removeSyntheticDatabase() {
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase("dokantools-local-first");
+    request.onsuccess = resolve;
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("Synthetic database deletion was blocked"));
+  });
+}
+
+async function seedV1Database() {
+  const workspaceId = "synthetic-v1-workspace";
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open("dokantools-local-first", 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      database.createObjectStore("workspace", { keyPath: "id" });
+      for (const name of ["invoices", "products", "customers"]) {
+        const store = database.createObjectStore(name, { keyPath: "id" });
+        store.createIndex("workspace_id", "workspace_id", { unique: false });
+        store.createIndex("workspace_updated", ["workspace_id", "updated_at"], { unique: false });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const workspace = { id: workspaceId, name: "Synthetic V1 Shop", address: "Local QA", phone: "", created_at: "2026-12-17T00:00:00.000Z", updated_at: "2026-12-17T00:00:00.000Z" };
+  const invoice = { id: "synthetic-v1-invoice", workspace_id: workspaceId, schema_version: 1, status: "draft", created_at: workspace.created_at, updated_at: workspace.updated_at, revision: 1,
+    shop: { name: workspace.name, address: workspace.address, phone: "" }, customer: { name: "Synthetic Walk-in", phone: "" },
+    lines: [{ name: "QA Notebook", quantity: "1", unit: "pc", unitPrice: "100.00" }], total_minor: 10000, pdf_artifact: null };
+  const tx = db.transaction(["workspace", "invoices", "products", "customers"], "readwrite");
+  tx.objectStore("workspace").put(workspace);
+  tx.objectStore("workspace").put({ id: "active", active_workspace_id: workspaceId });
+  tx.objectStore("invoices").put(invoice);
+  tx.objectStore("products").put({ id: "synthetic-product-a", workspace_id: workspaceId, name: "QA Notebook", unit: "pc", unitPrice: "150.00", created_at: workspace.created_at, updated_at: workspace.updated_at });
+  tx.objectStore("products").put({ id: "synthetic-product-b", workspace_id: workspaceId, name: "QA Pen", unit: "pc", unitPrice: "50.00", created_at: workspace.created_at, updated_at: workspace.updated_at });
+  tx.objectStore("customers").put({ id: "synthetic-v1-customer", workspace_id: workspaceId, name: "Synthetic Customer", phone: "", created_at: workspace.created_at, updated_at: workspace.updated_at });
+  await txDone(tx);
+  db.close();
+  return { workspaceId, invoice };
+}
+
+async function seedV2Database() {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open("dokantools-local-first", 2);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      database.createObjectStore("workspace", { keyPath: "id" });
+      for (const name of ["invoices", "products", "customers"]) {
+        const store = database.createObjectStore(name, { keyPath: "id" });
+        store.createIndex("workspace_id", "workspace_id", { unique: false });
+        store.createIndex("workspace_updated", ["workspace_id", "updated_at"], { unique: false });
+      }
+      for (const [name, indexes] of [["purchaseReceipts", ["workspace_id", "product_ids"]], ["stockMovements", ["workspace_id", "product_id", "event_id"]]]) {
+        const store = database.createObjectStore(name, { keyPath: "id" });
+        for (const index of indexes) store.createIndex(index, index, { unique: false });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const createdAt = "2026-12-17T00:00:00.000Z";
+  const workspace = { id: "synthetic-v2-workspace", name: "Synthetic V2 Shop", created_at: createdAt, updated_at: createdAt };
+  const tx = db.transaction(["workspace", "products", "invoices", "customers"], "readwrite");
+  tx.objectStore("workspace").put(workspace);
+  tx.objectStore("workspace").put({ id: "active", active_workspace_id: workspace.id });
+  tx.objectStore("products").put({ id: "synthetic-v2-product", workspace_id: workspace.id, name: "V2 preserved product", unit: "pc", unitPrice: "12.00", created_at: createdAt, updated_at: createdAt });
+  tx.objectStore("customers").put({ id: "synthetic-v2-customer", workspace_id: workspace.id, name: "V2 preserved customer", phone: "", created_at: createdAt, updated_at: createdAt });
+  tx.objectStore("invoices").put({ id: "synthetic-v2-invoice", workspace_id: workspace.id, status: "draft", created_at: createdAt, updated_at: createdAt, revision: 1, shop: { name: workspace.name, address: "", phone: "" }, customer: { name: "V2 preserved customer", phone: "" }, lines: [{ name: "V2 preserved product", quantity: "1", unit: "pc", unitPrice: "12.00" }], total_minor: 1200, pdf_artifact: null });
+  await txDone(tx);
+  db.close();
+  return workspace;
+}
+
+async function run() {
+  assert(location.protocol === "http:" && location.hostname === "127.0.0.1", "QA must run on the IPv4 loopback origin");
+  assert(typeof indexedDB === "object", "IndexedDB is unavailable");
+  if (new URL(location.href).searchParams.get("mode") === "v2-upgrade") {
+    const v2Workspace = await seedV2Database();
+    await getOrCreateLocalWorkspace();
+    const upgradedV2 = await requestValue(indexedDB.open("dokantools-local-first"));
+    equal(upgradedV2.version, 3, "V2-to-v3 upgrade version");
+    assert(upgradedV2.objectStoreNames.contains("completedSales") && upgradedV2.objectStoreNames.contains("operatingExpenses"), "V2 upgrade did not create new stores");
+    upgradedV2.close();
+    assert((await localFirstStore.listProducts(v2Workspace.id)).some(product => product.id === "synthetic-v2-product"), "V2 product was not preserved");
+    assert((await localFirstStore.listCustomers(v2Workspace.id)).some(customer => customer.id === "synthetic-v2-customer"), "V2 customer was not preserved");
+    assert((await localFirstStore.listInvoices(v2Workspace.id)).some(invoice => invoice.id === "synthetic-v2-invoice"), "V2 invoice was not preserved");
+    log("PASS: Synthetic v2 workspace, invoice, product, and customer survived the v2-to-v3 upgrade");
+    log("BATCH 02 V2 UPGRADE RUNTIME RESULT: PASS");
+    document.documentElement.dataset.qaResult = "PASS";
+    return;
+  }
+  log("Origin: " + location.origin);
+  await removeSyntheticDatabase();
+  const seeded = await seedV1Database();
+  log("PASS: Fresh synthetic IndexedDB v1 stores and invoice/product/customer records seeded");
+
+  const workspace = await getOrCreateLocalWorkspace();
+  assert(workspace.id === seeded.workspaceId, "Active v1 workspace was not preserved");
+  const db = await requestValue(indexedDB.open("dokantools-local-first"));
+  equal(db.version, 3, "Database version upgraded");
+  for (const store of ["workspace", "invoices", "products", "customers", "purchaseReceipts", "stockMovements", "completedSales", "operatingExpenses"]) assert(db.objectStoreNames.contains(store), "Missing v3 object store: " + store);
+  db.close();
+  const oldInvoices = await localFirstStore.listInvoices(workspace.id);
+  const oldProducts = await localFirstStore.listProducts(workspace.id);
+  const oldCustomers = await localFirstStore.listCustomers(workspace.id);
+  assert(oldInvoices.some(record => record.id === seeded.invoice.id && record.total_minor === 10000), "V1 invoice changed during upgrade");
+  assert(oldProducts.some(record => record.id === "synthetic-product-a" && record.unitPrice === "150.00"), "V1 product changed during upgrade");
+  assert(oldCustomers.some(record => record.id === "synthetic-v1-customer" && record.name === "Synthetic Customer"), "V1 customer changed during upgrade");
+  log("PASS: V1-to-v3 upgrade retained invoice, product, customer, and workspace records and created all v3 stores");
+
+  const historicalBackup = makeHistoricalV1AdditiveBackup("synthetic-v1-backup-workspace");
+  await localFirstStore.restoreBackup(historicalBackup, workspace, "merge");
+  const importedInvoices = await localFirstStore.listInvoices(workspace.id);
+  const importedProducts = await localFirstStore.listProducts(workspace.id);
+  const importedCustomers = await localFirstStore.listCustomers(workspace.id);
+  assert(importedInvoices.some(record => record.id === "synthetic-v1-backup-workspace-invoice" && record.invoice_number === "INV-000007"), "V1 backup invoice did not import");
+  assert(importedProducts.some(record => record.id === "synthetic-v1-backup-workspace-product" && record.name === "Synthetic Rice"), "V1 backup product did not import");
+  assert(importedCustomers.some(record => record.id === "synthetic-v1-backup-workspace-customer"), "V1 backup customer did not import");
+  log("PASS: Historical schema-version-1 backup imported into the upgraded v3 workspace");
+
+  const configuredWorkspace = { ...workspace, markupBasisPoints: 3000, priceRoundUpMinor: 500 };
+  await saveLocalWorkspace(configuredWorkspace);
+  await localFirstStore.recordOpeningStock({ workspaceId: workspace.id, productId: "synthetic-product-a", quantity: "2", unitCostMinor: 10000, id: "synthetic-opening-event" });
+  const receipt = await localFirstStore.recordPurchaseReceipt({ id: "synthetic-purchase-receipt", workspaceId: workspace.id,
+    lines: [
+      { id: "synthetic-receipt-line-a", productId: "synthetic-product-a", quantity: "1", purchaseUnitCostMinor: 12000 },
+      { id: "synthetic-receipt-line-b", productId: "synthetic-product-b", quantity: "1", purchaseUnitCostMinor: 30000 },
+    ], directCosts: [{ id: "synthetic-freight", category: "freight", amountMinor: 101 }] });
+  equal(receipt.lines.map(line => line.allocatedDirectCostMinor), [29, 72], "Deterministic proportional direct-cost allocation");
+  equal(receipt.lines.reduce((sum, line) => sum + line.allocatedDirectCostMinor, 0), 101, "Direct-cost pool reconciliation");
+  const movementRecords = await localFirstStore.listStockMovements(workspace.id);
+  assert(movementRecords.some(movement => movement.id === "synthetic-opening-event" && movement.event_type === "opening_stock"), "Opening-stock ledger event missing");
+  equal(movementRecords.filter(movement => movement.event_id === receipt.id).length, 2, "Receipt ledger movements");
+  const inventory = await localFirstStore.listInventoryProducts(workspace.id);
+  const itemA = inventory.find(product => product.id === "synthetic-product-a");
+  const itemB = inventory.find(product => product.id === "synthetic-product-b");
+  equal({ onHandMilli: itemA.onHandMilli, inventoryValueMinor: itemA.inventoryValueMinor, averageUnitCostMinor: itemA.averageUnitCostMinor }, { onHandMilli: 3000, inventoryValueMinor: 32029, averageUnitCostMinor: 10676 }, "Moving weighted average for QA Notebook");
+  equal({ onHandMilli: itemB.onHandMilli, inventoryValueMinor: itemB.inventoryValueMinor, averageUnitCostMinor: itemB.averageUnitCostMinor }, { onHandMilli: 1000, inventoryValueMinor: 30072, averageUnitCostMinor: 30072 }, "Moving weighted average for QA Pen");
+  const independentAllocation = calculateReceiptCostAllocation([
+    { id: "synthetic-receipt-line-a", productId: "synthetic-product-a", quantity: "1", purchaseUnitCostMinor: 12000 },
+    { id: "synthetic-receipt-line-b", productId: "synthetic-product-b", quantity: "1", purchaseUnitCostMinor: 30000 },
+  ], [{ id: "synthetic-freight", category: "freight", amountMinor: 101 }]);
+  equal(independentAllocation.lines.map(line => line.allocatedDirectCostMinor), [29, 72], "Pure allocator agrees with stored receipt allocation");
+  equal(calculateMovingWeightedAverage(movementRecords.filter(movement => movement.product_id === itemA.id)), { onHandMilli: 3000, inventoryValueMinor: 32029, averageUnitCostMinor: 10676 }, "Independent ledger arithmetic");
+  log("PASS: Opening stock and receipt movements match expected ledger arithmetic and on-hand balances");
+  log("PASS: Direct inbound cost allocation is deterministic and reconciles exactly; moving weighted-average costs match expected values");
+
+  const suggestion = suggestSellingPrice({ landedUnitCostMinor: itemA.averageUnitCostMinor, markupBasisPoints: configuredWorkspace.markupBasisPoints, roundUpIncrementMinor: configuredWorkspace.priceRoundUpMinor });
+  equal(suggestion, 14000, "30% markup and BDT 5 round-up suggestion");
+  const savedProduct = (await localFirstStore.listProducts(workspace.id)).find(product => product.id === itemA.id);
+  equal(savedProduct.unitPrice, "150.00", "Suggested price must not silently replace chosen catalog price");
+  log("PASS: Suggested catalog price is BDT 140.00; saved shopkeeper catalog price remains BDT 150.00");
+
+  const beforeDraft = inventory.map(product => ({ id: product.id, onHandMilli: product.onHandMilli, inventoryValueMinor: product.inventoryValueMinor }));
+  const draft = createLocalInvoiceDraft({ workspaceId: workspace.id, id: "synthetic-inventory-linked-draft", shop: workspace, customer: {}, lines: [{
+    name: itemA.name, quantity: "1", unit: itemA.unit, unitPrice: itemA.unitPrice, productId: itemA.id, catalogUnitPrice: itemA.unitPrice,
+  }] });
+  await localFirstStore.saveInvoice(draft, workspace.id);
+  const editedDraft = createLocalInvoiceDraft({ workspaceId: workspace.id, id: draft.id, shop: workspace, customer: {}, lines: [{
+    name: itemA.name, quantity: "2", unit: itemA.unit, unitPrice: itemA.unitPrice, productId: itemA.id, catalogUnitPrice: itemA.unitPrice,
+  }] });
+  await localFirstStore.saveInvoice(editedDraft, workspace.id);
+  const snapshot = await localFirstStore.getInvoice(draft.id);
+  equal(snapshot.lines[0], { name: "QA Notebook", quantity: "2", unit: "pc", unitPrice: "150.00", productId: "synthetic-product-a", catalogUnitPrice: "150.00" }, "Edited draft retains product and selected price snapshot");
+  await localFirstStore.updateProduct({ ...itemA, name: "QA Notebook Updated", unitPrice: "180.00" }, workspace.id);
+  const unchangedSnapshot = await localFirstStore.getInvoice(draft.id);
+  equal(unchangedSnapshot.lines[0].name, "QA Notebook", "Catalog rename does not alter saved draft product snapshot");
+  equal(unchangedSnapshot.lines[0].unitPrice, "150.00", "Catalog price edit does not alter saved draft price snapshot");
+  const afterDraft = await localFirstStore.listInventoryProducts(workspace.id);
+  equal(afterDraft.map(product => ({ id: product.id, onHandMilli: product.onHandMilli, inventoryValueMinor: product.inventoryValueMinor })), beforeDraft, "Creating/editing a draft leaves stock unchanged");
+  log("PASS: Draft create/edit preserved product and selected-price snapshots and did not change stock");
+
+  const newProduct = { id: "synthetic-product-opening", workspace_id: workspace.id, name: "QA Eraser", unit: "pc", unitPrice: "20.00" };
+  await localFirstStore.createProductWithOpeningStock({ product: newProduct, workspaceId: workspace.id, quantity: "4", unitCostMinor: 1000 });
+  const createdInventory = (await localFirstStore.listInventoryProducts(workspace.id)).find(product => product.id === newProduct.id);
+  equal({ onHandMilli: createdInventory.onHandMilli, inventoryValueMinor: createdInventory.inventoryValueMinor }, { onHandMilli: 4000, inventoryValueMinor: 4000 }, "Product creation and opening-stock event commit together");
+  log("PASS: New product and optional opening-stock cost were saved atomically");
+
+  const roundingProduct = { id: "synthetic-rounding-product", workspace_id: workspace.id, name: "QA Rounding Token", unit: "pc", unitPrice: "0.01" };
+  await localFirstStore.createProductWithOpeningStock({ product: roundingProduct, workspaceId: workspace.id, quantity: "1", unitCostMinor: 1 });
+  const roundingDraft = createLocalInvoiceDraft({ workspaceId: workspace.id, id: "synthetic-rounding-draft", shop: workspace, customer: {}, lines: [0, 1].map(() => ({ name: roundingProduct.name, quantity: "0.5", unit: "pc", unitPrice: "0.01", productId: roundingProduct.id, catalogUnitPrice: "0.01" })) });
+  await localFirstStore.saveInvoice(roundingDraft, workspace.id);
+  const roundingSale = await localFirstStore.recordCompletedSale({ id: "synthetic-rounding-sale", workspaceId: workspace.id, sourceDraftId: roundingDraft.id, lines: roundingDraft.lines });
+  equal(roundingSale.lines.reduce((sum, line) => sum + line.cogsMinor, 0), roundingSale.cogs_minor, "Same-product line COGS allocation reconciles after minor-unit rounding");
+  equal(roundingSale.cogs_minor, 1, "Rounded COGS total is preserved across duplicate product lines");
+  log("PASS: Duplicate product lines receive deterministic COGS shares that reconcile to the sale movement");
+
+  const saleDraft = createLocalInvoiceDraft({ workspaceId: workspace.id, id: "synthetic-sale-draft", shop: workspace, customer: {}, lines: [{ name: "QA Notebook", quantity: "1", unit: "pc", unitPrice: "150.00", productId: itemA.id, catalogUnitPrice: "150.00" }] });
+  await localFirstStore.saveInvoice(saleDraft, workspace.id);
+  const saleInput = { id: "synthetic-sale-001", workspaceId: workspace.id, sourceDraftId: saleDraft.id, lines: saleDraft.lines };
+  const sale = await localFirstStore.recordCompletedSale(saleInput);
+  equal({ total_minor: sale.total_minor, cogs_minor: sale.cogs_minor, invoice_issued: sale.invoice_issued }, { total_minor: 15000, cogs_minor: 10676, invoice_issued: false }, "Completed-sale revenue, moving-average COGS, and issuance state");
+  const movementsAfterSale = await localFirstStore.listStockMovements(workspace.id);
+  equal(movementsAfterSale.filter(movement => movement.event_type === "completed_sale" && movement.event_id === sale.id).length, 1, "Sale creates one stock movement");
+  const retriedSale = await localFirstStore.recordCompletedSale(saleInput);
+  equal(retriedSale.id, sale.id, "Idempotent retry returns the original sale");
+  const retriedFromDraft = await localFirstStore.recordCompletedSale({ ...saleInput, id: "synthetic-sale-duplicate-id" });
+  equal(retriedFromDraft.id, sale.id, "A new operation ID cannot post the same saved draft twice");
+  equal((await localFirstStore.listStockMovements(workspace.id)).filter(movement => movement.event_type === "completed_sale" && movement.event_id === sale.id).length, 1, "Idempotent retry does not deplete stock twice");
+  await localFirstStore.deleteInvoice(saleDraft.id, workspace.id).then(() => { throw new Error("Draft linked to a completed sale was deleted"); }, error => assert(error.message === "DRAFT_HAS_COMPLETED_SALE", "Wrong linked-draft deletion error: " + error.message));
+  const afterSaleProduct = (await localFirstStore.listInventoryProducts(workspace.id)).find(product => product.id === itemA.id);
+  equal({ onHandMilli: afterSaleProduct.onHandMilli, inventoryValueMinor: afterSaleProduct.inventoryValueMinor }, { onHandMilli: 2000, inventoryValueMinor: 21353 }, "Completed sale atomically reduces quantity and inventory value");
+  log("PASS: Explicit completed sale recorded quantity and weighted-average COGS; duplicate retry did not post twice");
+
+  const movementsBeforeRollback = await localFirstStore.listStockMovements(workspace.id);
+  const rollbackDraft = createLocalInvoiceDraft({ workspaceId: workspace.id, id: "synthetic-sale-rollback-draft", shop: workspace, customer: {}, lines: [
+    { name: "QA Notebook", quantity: "1", unit: "pc", unitPrice: "150.00", productId: itemA.id, catalogUnitPrice: "150.00" },
+    { name: "QA Pen", quantity: "99", unit: "pc", unitPrice: "50.00", productId: itemB.id, catalogUnitPrice: "50.00" },
+  ] });
+  await localFirstStore.saveInvoice(rollbackDraft, workspace.id);
+  await localFirstStore.recordCompletedSale({ id: "synthetic-sale-rollback", workspaceId: workspace.id, sourceDraftId: rollbackDraft.id, lines: rollbackDraft.lines }).then(() => { throw new Error("Insufficient stock sale unexpectedly succeeded"); }, error => assert(error.message === "INSUFFICIENT_STOCK", "Wrong insufficient-stock failure: " + error.message));
+  equal(await localFirstStore.listStockMovements(workspace.id), movementsBeforeRollback, "Failed multi-product sale rolls back all stock movements");
+  assert(!(await localFirstStore.listCompletedSales(workspace.id)).some(record => record.id === "synthetic-sale-rollback"), "Failed sale record must roll back");
+  log("PASS: Insufficient stock on a later line rolled back the earlier product movement and sale record");
+
+  const otherWorkspace = "synthetic-other-workspace";
+  await localFirstStore.saveProduct({ id: "synthetic-foreign-product", workspace_id: otherWorkspace, name: "Foreign QA item", unit: "pc", unitPrice: "10.00" }, otherWorkspace);
+  const beforeForeignAttempt = await localFirstStore.listStockMovements(workspace.id);
+  const foreignDraft = createLocalInvoiceDraft({ workspaceId: workspace.id, id: "synthetic-sale-foreign-draft", shop: workspace, customer: {}, lines: [{ name: "Foreign QA item", quantity: "1", unit: "pc", unitPrice: "10.00", productId: "synthetic-foreign-product", catalogUnitPrice: "10.00" }] });
+  await localFirstStore.saveInvoice(foreignDraft, workspace.id);
+  await localFirstStore.recordCompletedSale({ id: "synthetic-sale-foreign", workspaceId: workspace.id, sourceDraftId: foreignDraft.id, lines: foreignDraft.lines }).then(() => { throw new Error("Cross-workspace sale unexpectedly succeeded"); }, error => assert(error.message === "WORKSPACE_MISMATCH", "Wrong workspace isolation failure: " + error.message));
+  equal(await localFirstStore.listStockMovements(workspace.id), beforeForeignAttempt, "Cross-workspace sale must not mutate local movements");
+
+  await localFirstStore.recordOperatingExpense({ workspaceId: workspace.id, expenseDate: "2026-12-17", category: "utilities", description: "Synthetic electricity", amountMinor: 2000 });
+  await localFirstStore.recordOperatingExpense({ workspaceId: workspace.id, expenseDate: "2026-12-17", category: "rent", description: "Synthetic shop rent", amountMinor: 3000 });
+  const profit = await localFirstStore.getProfitSummary(workspace.id, { from: "2026-12-01", to: "2026-12-31" });
+  equal(profit, { revenueMinor: 15002, cogsMinor: 10677, grossProfitMinor: 4325, operatingExpensesMinor: 5000, netProfitMinor: -675 }, "Gross and net profit separates COGS and operating expenses");
+  assert(!(await localFirstStore.listOperatingExpenses("another-workspace")).length, "Expenses must be workspace-isolated");
+  assert(!(await localFirstStore.listCompletedSales("another-workspace")).length, "Sales must be workspace-isolated");
+  const v3Backup = await localFirstStore.exportBackup(workspace);
+  assert(v3Backup.schemaVersion === 4 && v3Backup.data.completedSales.length === 2 && v3Backup.data.operatingExpenses.length === 2, "V4 backup must include currency, sales, and operating expenses");
+  assert(validateLocalBackup(v3Backup), "Exported v4 backup must pass validation including sale-to-stock reconciliation");
+  const restoredWorkspace = workspace;
+  await localFirstStore.restoreBackup(v3Backup, restoredWorkspace, "merge");
+  equal((await localFirstStore.listCompletedSales(restoredWorkspace.id)).length, 2, "V3 restore imports completed sales into the selected workspace");
+  equal((await localFirstStore.listOperatingExpenses(restoredWorkspace.id)).length, 2, "V3 restore imports expenses into the selected workspace");
+  assert((await localFirstStore.listStockMovements(restoredWorkspace.id)).some(movement => movement.event_type === "completed_sale"), "V3 restore omitted sale stock movements");
+  await localFirstStore.recordOperatingExpense({ workspaceId: workspace.id, expenseDate: "2026-12-17", category: "", description: "", amountMinor: 0 }).then(() => { throw new Error("Invalid operating expense unexpectedly succeeded"); }, error => assert(error.message === "INVALID_OPERATING_EXPENSE", "Wrong invalid-expense failure: " + error.message));
+  equal((await localFirstStore.listOperatingExpenses(workspace.id)).length, 2, "Invalid expense must not be saved");
+  log("PASS: Synthetic operating expenses are workspace-isolated, v4 backup validates and merges in the same workspace, and profit summary separates revenue, COGS, gross profit, expenses, and net profit");
+
+  assert(INVOICE_ISSUANCE_ENABLED === false, "Invoice issuance feature gate is not OFF");
+  let issueBlocked = false;
+  try { assertInvoiceIssuanceDisabled(); } catch (error) { issueBlocked = error.message === "INVOICE_ISSUE_DISABLED_PENDING_PO_APPROVAL"; }
+  assert(issueBlocked, "Invoice issuance guard did not reject issuance");
+  log("PASS: Invoice issuance feature flag remains false and guard rejects issuance");
+  log("");
+  log("BATCH 02 LOCAL WORKFLOW BROWSER RUNTIME RESULT: PASS");
+  document.documentElement.dataset.qaResult = "PASS";
+}
+
+run().catch(error => {
+  log("FAIL: " + (error instanceof Error ? error.message : String(error)));
+  log(error instanceof Error ? error.stack || "" : "");
+  log("");
+  log("BATCH 02 LOCAL WORKFLOW BROWSER RUNTIME RESULT: FAIL");
+  document.documentElement.dataset.qaResult = "FAIL";
+});
+</script>
+</body>
+</html>

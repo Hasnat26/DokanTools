@@ -1,40 +1,57 @@
-# DokanTools — বর্তমান উন্নয়ন পর্যায়
+# DokanTools — Current V1 Development Stage
 
-## পর্যায়
+## Current status
 
-**Reliability Foundation / Pilot Preparation** — এটি এখনো production-ready release নয়। পুরোনো starter থেকে গুরুত্বপূর্ণ লেনদেনের কিছু ঝুঁকি কমানো হয়েছে; কিন্তু পূর্ণ MVP বা offline-ready অ্যাপ হিসেবে ঘোষণা করা যাবে না।
+**PR #47 software integration is complete.** PR #47 was merged into the `delivery/dokantools-v1-2026-11-19` branch. Merge commit / verified branch HEAD:
 
-## এই ZIP-এ অন্তর্ভুক্ত পরিবর্তন
+`2f257211e5f296d49b7ccf30e50fedcb2530a9f5`
 
-- মেমো ও স্টক হ্রাস একক PostgreSQL RPC-তে: কোনো stock guard ব্যর্থ হলে পুরো লেনদেন rollback হবে।
-- মেমো, স্টক তৈরি, স্টক সংশোধন ও বাকি-খাতা এন্ট্রিতে request ID-ভিত্তিক idempotency.
-- Opening stock, sale ও stock adjustment-এর জন্য stock movement ledger.
-- মেমোতে বাকি থাকলে একই database transaction-এ customer due ledger-এও এন্ট্রি হবে; বাকি থাকলে customer নির্বাচন করতে হবে। রেকর্ডেড বকেয়ার চেয়ে বেশি জমা গ্রহণ করা হবে না।
-- মেমো, বাকি/জমা, স্টক পরিবর্তন এবং product metadata পরিবর্তনের audit event.
-- কাস্টমার/দোকান ডিলিট করে আর্থিক ইতিহাস cascade-এ মুছে ফেলার সরাসরি অনুমতি নেই। স্টক পণ্যের base unit পরিবর্তন এবং implicit unit conversion পাইলট সংস্করণে বন্ধ।
-- দোকানদারের opt-in ছাড়া public shop page খোলা হবে না; product-ও আলাদাভাবে publish করতে হবে।
-- public page থেকে গ্রাহকের নাম/ফোন, বাকি, মেমো ও exact stock quantity আড়াল করা হয়েছে। ফোন নম্বর-নির্ভর public due lookup বাদ দেওয়া হয়েছে।
-- মূল্য ও ব্যবহারসীমার যাচাইহীন বিজ্ঞাপন সরানো হয়েছে।
-- Dependency-free domain unit tests এবং স্থানীয় microbenchmark যোগ করা হয়েছে।
+Post-merge CI [Run #199](https://github.com/Hasnat26/DokanTools/actions/runs/45166285135) — all five required jobs PASS. See [PR #47 Post-Merge Closeout](./PR47-POST-MERGE-CLOSEOUT.md) for details.
 
-## এখনো অসম্পূর্ণ
+## Verified software
 
-1. Offline transaction outbox, retry queue, sync-status UI, conflict-resolution এবং multi-device synchronization.
-2. পূর্ণ purchase/payment/cash/expense ledger ও দৈনিক closing.
-3. memo-sale-এর cash/payment-method ledger ও manual due-entry-র duplicate prevention/linked settlement flow.
-4. explicit package/base-unit conversion rules (বর্তমানে mismatch হলে transaction fail-closed হয়)।
-5. Supabase staging database-এ RLS, RPC, migration, backup/restore এবং দুই-tenant isolation পরীক্ষা.
-6. সম্পূর্ণ Next.js production build, browser E2E ও authenticated performance/load test.
-7. Actual hosted deployment/commit ও live pilot acceptance.
+- Shop Profile create/edit, logo upload/replace/remove, and reload persistence.
+- Google Maps URL validation; public shop profile opt-in and QR destination.
+- Category create/rename/delete; product create/edit, category association, and persistence.
+- Stock-linked catalogue product rename/delete guard.
+- Multi-product Draft Memo; quantity, unit price, subtotal, and optional discount/VAT/tax/paid/due validation.
+- IndexedDB draft save/edit/reload/delete.
+- Fresh A6 PDF generation/download and stale PDF invalidation after line removal/edit.
+- Browser Share API payload and unsupported-fallback simulation.
+- Category tenant isolation for two synthetic users in disposable local Supabase Auth/PostgREST/RLS.
+- PostgreSQL 17 category/stock identity integrity regression.
+- Full migration chain reset/apply in disposable local Supabase; migration parity and issuance-off check.
 
-## পাইলটের সিদ্ধান্ত-নিয়ম
+## CI results
 
-- পরিকল্পিত প্রথম pilot: ১৪ দিন; প্রমাণ অসম্পূর্ণ হলে বাড়বে।
-- প্রথমে একটি সহযোগিতাপ্রবণ ছোট দোকান; পরের দল মাত্র ২–৩টি দোকান, আগের দলের প্রমাণ পর্যালোচনার পরে।
-- গুরুতর ডেটা বিচ্ছিন্নতা, ডুপ্লিকেট, stock/accounting, payment/due বা recovery test-এ কোনো অমীমাংসিত ব্যর্থতা গ্রহণযোগ্য নয়।
-- প্রযুক্তিগত গ্রহণযোগ্যতা ডেভেলপার/QA, হিসাব মিল দোকানদার বা অনুমোদিত প্রতিনিধি, এবং চূড়ান্ত go/no-go প্রকল্প দায়িত্বপ্রাপ্ত ব্যক্তি অনুমোদন করবেন।
-- নিরাপত্তা/হিসাবের গুরুতর সমস্যা হলে প্রভাবিত কাজ সীমিত বা pilot স্থগিত করতে হবে।
+| Job | Job ID | Result |
+|---|---:|---|
+| Chromium authenticated V1 workflow + fresh A6 PDF | 137663956967 | PASS |
+| A6 PDF artifact verification | 137663957489 | PASS |
+| Unit tests | 137663957547 | PASS |
+| PostgreSQL 17 tenant integrity | 137663957570 | PASS |
+| Build, lint, typecheck, startup | 137663957626 | PASS |
 
-## প্রযুক্তিগত caveat
+Unit tests: 113 total; 111 passed, 0 failed, 2 skipped. Chromium test: 1 passed, 0 skipped/unexpected/flaky.
 
-এই পরিবেশে npm registry-তে DNS/network failure হওয়ায় dependency install সম্পন্ন হয়নি। তাই Next.js build/lint এবং live Supabase/SQL runtime execution যাচাই করা যায়নি। এর পরিবর্তে Node.js core tests, SQL static check, TypeScript/TSX syntax parsing, archive integrity ও local CPU-only benchmark চালানো হবে। এই ফল database concurrency বা hosted performance-এর বিকল্প নয়।
+## Invoice issuance control
+
+Invoice issuance is **OFF**. A valid Invoice-First request receives HTTP `423` and `INVOICE_ISSUE_DISABLED_PENDING_PO_APPROVAL`. The database runtime control is seeded as false; table privileges are revoked from the authenticated role; the security-definer transaction RPC checks the disabled control. The API also has a fail-closed guard. No invoice was issued, no production write was made, and no financial transaction was performed.
+
+## Incomplete / NOT VERIFIED
+
+1. Android Chrome native share sheet on a real device.
+2. Sending a PDF attachment to a real WhatsApp test recipient and opening it on the recipient side.
+3. Physical A6 printer/driver acceptance.
+4. Hosted migration, production deployment, environment configuration, and rollback readiness.
+5. Backup/restore drill.
+6. Full offline transaction outbox/sync and conflict resolution; these are outside PR #47's verified scope.
+7. Customer pilot/live onboarding.
+
+The print handler and Web Share behavior were simulated in CI; therefore Android, WhatsApp recipient delivery, and physical printer results cannot be marked PASS.
+
+## PO-controlled boundary
+
+Production deployment, hosted migration, production data changes, invoice issuance activation, customer pilot/live onboarding, and PO-10 scope changes are not authorized without a separate PO decision.
+
+**PM recommendation:** SOFTWARE CLOSEOUT COMPLETE — EXTERNAL ACCEPTANCE PENDING, after the documentation closeout PR is merged. This is not production release authorization.
