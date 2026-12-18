@@ -53,6 +53,13 @@ test("local invoice action feedback is visible, live, and reports async progress
   assert.match(page, /disabled=\{busy\}/);
 });
 
+test("local PDF fallback gives manual WhatsApp attachment guidance without claiming delivery", () => {
+  const page = readFileSync("src/app/local-invoice/page.tsx", "utf8");
+  assert.match(page, /Download the PDF, open WhatsApp, choose a chat, attach it as a Document/);
+  assert.match(page, /DokanTools cannot confirm delivery/);
+  assert.match(page, /DokanTools cannot confirm that a message or attachment was sent or delivered/);
+});
+
 test("local invoice rows keep stable identities and show calculation validation", () => {
   const page = readFileSync("src/app/local-invoice/page.tsx", "utf8");
   assert.match(page, /key=\{line\.rowKey\}/);

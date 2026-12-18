@@ -565,8 +565,8 @@ export default function LocalInvoicePage() {
     const result = await sharePdfFile(pdfFile, navigator);
       if (result.shared) { setError(""); setStatus("Device share sheet opened. Select an available app."); }
       else if (result.reason === "cancelled") { setError(""); setStatus("Sharing cancelled; local PDF remains available."); }
-      else if (result.reason === "unsupported") { setStatus(""); setError("File sharing is unavailable on this browser or device. Download the PDF and attach it manually."); }
-      else { setStatus(""); setError("Could not share the PDF. Download it and share it manually."); }
+      else if (result.reason === "unsupported") { setStatus(""); setError("File sharing is unavailable on this browser or device. Download the PDF, open WhatsApp, choose a chat, attach it as a Document, and select the downloaded PDF. Sending is completed in WhatsApp; DokanTools cannot confirm delivery."); }
+      else { setStatus(""); setError("Could not open file sharing. Download the PDF, then attach it manually in WhatsApp or another app. Sending is completed in that app; DokanTools cannot confirm delivery."); }
     } catch (cause) { setStatus(""); setError(formatLocalInvoiceFailure("pdfShare", cause)); }
     finally { finishBusy(); }
   }
@@ -765,6 +765,7 @@ export default function LocalInvoicePage() {
           <button className="btn-secondary" type="button" onClick={downloadPdf} disabled={!pdfFile||busy}>Download PDF</button>
           <button className="btn-secondary" type="button" onClick={()=>void sharePdf()} disabled={!pdfFile||busy}>{busy&&status.startsWith("Opening the device share") ? "Opening…" : "Share PDF"}</button>
         </div>
+        {pdfFile&&<p className="muted text-xs">If file sharing is unavailable, download the PDF and attach it as a Document in WhatsApp. DokanTools cannot confirm that a message or attachment was sent or delivered.</p>}
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm"><p className="font-semibold">Completed sale is a separate stock action.</p><p>Saving or editing this draft never changes stock. Record a sale only after goods are sold; this saves the draft snapshot, updates stock and COGS locally, and does not issue an invoice.</p><button className="btn-primary mt-3" type="button" onClick={()=>void recordCompletedSale()} disabled={busy||!calculation.valid||draftHasSale}>{busy&&status.startsWith("Recording completed sale")?"Recording sale…":draftHasSale?"Sale already recorded for this draft":"Record completed sale"}</button></div>
         {!pdfFile&&<p className="muted text-xs">PDF is not stored as a stale artifact. Generate again after any content change.</p>}
       </section>

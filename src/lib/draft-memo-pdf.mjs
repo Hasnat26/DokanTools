@@ -1,8 +1,15 @@
 import { jsPDF } from "jspdf";
+import { formatLocalCurrency, isLocalCurrency, parseCurrencyMinor } from "./local-currency.mjs";
 const safe=v=>String(v??"").trim();
 export function createDraftMemoPdf(data){
  const currency=data.currency||"BDT";
- const money=value=>/^[A-Z]{3}\s/.test(safe(value))?safe(value):`${currency} ${safe(value)}`;
+if(!isLocalCurrency(currency))throw new Error("UNSUPPORTED_CURRENCY");
+const money=value=>{
+ const text=safe(value), tagged=text.match(/^([A-Z]{3})\s+(.+)$/);
+ if(tagged&&tagged[1]!==currency)throw new Error("PDF_CURRENCY_MISMATCH");
+ const amount=tagged?tagged[2]:text,minor=parseCurrencyMinor(amount,currency);
+ return minor===null?`${currency} ${amount}`:formatLocalCurrency(minor,currency);
+};
  const doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a6",compress:true});
  const W=105,M=6,C=W-2*M;let y=7;
  doc.setTextColor(0,0,0);doc.setDrawColor(0,0,0);doc.setLineWidth(.25);

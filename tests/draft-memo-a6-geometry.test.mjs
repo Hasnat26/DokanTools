@@ -2,7 +2,8 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-test("retained A6 reference PDF geometry and bill totals remain valid",()=>{
+const pdfinfoProbe=spawnSync("pdfinfo",["-v"],{encoding:"utf8"});
+test("retained A6 reference PDF geometry and bill totals remain valid",{skip:pdfinfoProbe.error?.code==="ENOENT"&&"Poppler pdfinfo is unavailable"},()=>{
  const result=spawnSync(process.execPath,["scripts/verify-a6-pdf.mjs","docs/evidence/draft-memo-a6-demo.pdf"],{encoding:"utf8"});
  assert.equal(result.status,0,result.stderr||result.stdout);
  const evidence=JSON.parse(result.stdout);
