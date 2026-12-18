@@ -33,7 +33,8 @@ export function fitLogoSize(width, height, maxSide = LOGO_MAX_SIDE) {
 function dataUrlBytes(dataUrl) {
   const m = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(dataUrl ?? ""));
   if (!m) return null;
-  const bin = atob(m[1]);
+  let bin;
+  try { bin = atob(m[1]); } catch { return null; }
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;

@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import { formatLocalCurrency, isLocalCurrency, parseCurrencyMinor } from "./local-currency.mjs";
+import { logoPlacement } from "./shop-logo.mjs";
 const safe=v=>String(v??"").trim();
 export function createDraftMemoPdf(data){
  const currency=data.currency||"BDT";
@@ -13,15 +14,16 @@ const money=value=>{
  const doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a6",compress:true});
  const W=105,M=6,C=W-2*M;let y=7;
  doc.setTextColor(0,0,0);doc.setDrawColor(0,0,0);doc.setLineWidth(.25);
- // Compact vector shop mark; avoids depending on remote logo CORS or raster screenshots.
+ // A shop mark is optional; preserve its proportions and keep it local to the PDF.
  doc.setFont("helvetica","bold");doc.setFontSize(8);let logoAdded=false;
- if(data.logoDataUrl&&/^data:image\/(?:png|jpeg|webp);base64,/i.test(data.logoDataUrl)){try{const format=data.logoDataUrl.slice(5,data.logoDataUrl.indexOf(";")).split("/")[1].toUpperCase();doc.addImage(data.logoDataUrl,format,W/2-4,y,8,8);logoAdded=true;}catch{/* Vector shop mark fallback. */}}
- if(!logoAdded){doc.circle(W/2,y+3.5,3.5);doc.text((safe(data.shop?.name)||"S").slice(0,1).toUpperCase(),W/2,y+4.7,{align:"center"});}y+=10;
+ if(data.logoDataUrl&&/^data:image\/(?:png|jpeg|webp);base64,/i.test(data.logoDataUrl)){try{const format=data.logoDataUrl.slice(5,data.logoDataUrl.indexOf(";")).split("/")[1].toUpperCase();const props=doc.getImageProperties(data.logoDataUrl);const size=logoPlacement(props.width,props.height,C,{targetHeight:14,maxWidthRatio:.5});doc.addImage(data.logoDataUrl,format,W/2-size.width/2,y,size.width,size.height);logoAdded=true;y+=size.height+1;}catch{/* Vector shop mark fallback. */}}
+ if(!logoAdded){doc.circle(W/2,y+3.5,3.5);doc.text((safe(data.shop?.name)||"S").slice(0,1).toUpperCase(),W/2,y+4.7,{align:"center"});y+=8;}
  doc.setFontSize(12);doc.text(doc.splitTextToSize(safe(data.shop?.name)||"Shop",C),W/2,y+3,{align:"center"});y+=6;
  doc.setFont("helvetica","normal");doc.setFontSize(8);
  for(const d of [data.shop?.owner?("Owner: "+data.shop.owner):"",data.shop?.address,data.shop?.phone].filter(Boolean)){const t=doc.splitTextToSize(safe(d),C);doc.text(t,W/2,y,{align:"center"});y+=t.length*3.5;}
+ for(const d of [data.customer?.name?("Customer: "+data.customer.name):"",data.customer?.phone?("Phone: "+data.customer.phone):""]){if(!d)continue;const t=doc.splitTextToSize(safe(d),C);doc.text(t,W/2,y,{align:"center"});y+=t.length*3.5;}
  if(data.shop?.mapUrl){doc.text("Google Maps location",W/2,y,{align:"center"});doc.link(M,y-2,C,4,{url:data.shop.mapUrl});y+=4;}
- doc.line(M,y,W-M,y);y+=4;doc.setFont("helvetica","bold");doc.setFontSize(10);doc.text("Bill / Memo",W/2,y,{align:"center"});y+=5;
+ doc.line(M,y,W-M,y);y+=4;doc.setFont("helvetica","bold");doc.setFontSize(10);doc.text("Quick invoice draft",W/2,y,{align:"center"});y+=5;
  const widths=[37,13,19,24],xs=[M,M+37,M+50,M+69],head=["Product","Qty","Unit","Amount"];
  const cell=(x,top,w,h,text,bold=false,right=false)=>{doc.rect(x,top,w,h);doc.setFont("helvetica",bold?"bold":"normal");const t=doc.splitTextToSize(safe(text),w-2);doc.text(t,right?x+w-1:x+1,top+2.6,{align:right?"right":"left"});};
  doc.setFontSize(8);head.forEach((t,i)=>cell(xs[i],y,widths[i],6,t,true));y+=6;

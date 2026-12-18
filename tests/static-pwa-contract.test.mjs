@@ -27,9 +27,25 @@ test("local invoice route is browser-only and keeps issuance disabled", () => {
   assert.match(guard, /INVOICE_ISSUANCE_ENABLED = false/);
 });
 
+test("Quick Invoice is primary, browser-local, branded and draft-only", () => {
+  const page = readFileSync("src/app/quick-invoice/page.tsx", "utf8");
+  const header = readFileSync("src/components/Header.tsx", "utf8");
+  const home = readFileSync("src/app/page.tsx", "utf8");
+  assert.doesNotMatch(page, /@\/lib\/supabase|\/api\/invoices|recordCompletedSale|recordPurchaseReceipt/);
+  assert.match(page, /normalizeLogoInBrowser/);
+  assert.match(page, /validateGoogleMapsUrl/);
+  assert.match(page, /QRCode\.toDataURL\(validUrl/);
+  assert.match(page, /createDraftMemoPdf/);
+  assert.match(page, /localFirstStore\.saveInvoice/);
+  assert.match(page, /stock_tracking: catalogTracksStock/);
+  assert.match(page, /DRAFT ONLY · INVOICE ISSUANCE OFF/);
+  assert.match(header, /pathname === "\/quick-invoice"/);
+  assert.match(home, /href="\/quick-invoice\/"/);
+});
+
 test("browser-local route skips shared-header Supabase authentication requests", () => {
   const header = readFileSync("src/components/Header.tsx", "utf8");
-  assert.match(header, /pathname === "\/local-invoice" \|\| pathname === "\/local-invoice\/"/);
+  assert.match(header, /pathname === "\/local-invoice" \|\| pathname === "\/local-invoice\/" \|\| pathname === "\/quick-invoice"/);
   assert.match(header, /if \(isLocalWorkspace\) \{[\s\S]*?return;[\s\S]*?supabase\.auth\.getUser\(\)/);
 });
 
@@ -75,4 +91,7 @@ test("PWA manifest and service worker are present", () => {
   const worker = readFileSync("public/sw.js", "utf8");
   assert.match(worker, /dokantools-shell-v1/);
   assert.match(worker, /\/local-invoice\//);
+  assert.match(worker, /\/quick-invoice\//);
+  const manifest = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8"));
+  assert.equal(manifest.start_url, "/quick-invoice/");
 });

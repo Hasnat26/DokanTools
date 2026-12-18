@@ -8,7 +8,7 @@ export default function Header() {
   const [email, setEmail] = useState<string | null>(null);
   const router = useRouter();
   const pathname = usePathname();
-  const isLocalWorkspace = pathname === "/local-invoice" || pathname === "/local-invoice/";
+  const isLocalWorkspace = pathname === "/local-invoice" || pathname === "/local-invoice/" || pathname === "/quick-invoice" || pathname === "/quick-invoice/";
   useEffect(() => {
     if (isLocalWorkspace) {
       setEmail(null);
@@ -28,8 +28,8 @@ export default function Header() {
       <Link href="/" className="text-xl font-extrabold text-brand-700">DokanTools</Link>
       <nav className="flex items-center gap-3 text-sm">
         {isLocalWorkspace
-          ? <Link href="/" className="hover:text-brand-700">Home</Link>
-          : <><Link href="/#features" className="hidden sm:inline hover:text-brand-700">Features</Link><Link href="/local-invoice/" className="hidden sm:inline font-semibold text-brand-700">Local Invoice</Link>{email ? <><Link href="/dashboard" className="font-semibold">Dashboard</Link><button onClick={logout} className="btn-secondary">Log out</button></> : <><Link href="/login" className="hover:text-brand-700">Log in</Link><Link href="/signup" className="btn-primary">Start for free</Link></>}</>}
+          ? <><Link href="/" className="hover:text-brand-700">Home</Link>{pathname.startsWith("/quick-invoice") ? <Link href="/local-invoice/" className="font-semibold text-brand-700">Advanced tools</Link> : <Link href="/quick-invoice/" className="font-semibold text-brand-700">Quick Invoice</Link>}</>
+          : <><Link href="/#features" className="hidden sm:inline hover:text-brand-700">Features</Link><Link href="/quick-invoice/" className="hidden sm:inline font-semibold text-brand-700">Quick Invoice</Link>{email ? <><Link href="/dashboard" className="font-semibold">Dashboard</Link><button onClick={logout} className="btn-secondary">Log out</button></> : <><Link href="/login" className="hover:text-brand-700">Log in</Link><Link href="/signup" className="btn-primary">Start for free</Link></>}</>}
       </nav>
     </div>
   </header>;

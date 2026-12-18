@@ -1,6 +1,7 @@
 import { shouldApplyBackupRecord, validateLocalBackup, validateLocalUnitPrice } from "./local-first-invoice.mjs";
 import { calculateMovingWeightedAverage, calculateReceiptCostAllocation, createLocalFirstSchema, parseInventoryQuantity, calculateLocalProfit } from "./local-inventory-domain.mjs";
 import { formatCurrencyInput, isLocalCurrency } from "./local-currency.mjs";
+import { sanitizeWorkspaceLogo } from "./shop-logo.mjs";
 
 const DB_NAME = "dokantools-local-first";
 const DB_VERSION = 3;
@@ -62,6 +63,10 @@ export async function getOrCreateLocalWorkspace() {
     store.put({ id: "active", active_workspace_id: id });
   } else if (!workspace.currency) {
     workspace = { ...workspace, currency: "BDT" };
+    store.put(workspace);
+  }
+  if (workspace.logo_data_url && !sanitizeWorkspaceLogo(workspace).logo_data_url) {
+    workspace = sanitizeWorkspaceLogo(workspace);
     store.put(workspace);
   }
   await transactionDone(tx);
@@ -270,6 +275,7 @@ export const localFirstStore = {
       const workspace = await requestValue(tx.objectStore("workspace").get(workspaceId));
       if ((workspace?.currency || "BDT") !== currency || (product.currency || "BDT") !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
       assertLocalWorkspaceOwnership(product, workspaceId);
+      if (product.stock_tracking === false) throw new Error("PRODUCT_STOCK_TRACKING_DISABLED");
       if (!product.unit?.trim()) throw new Error("INVALID_PRODUCT_UNIT");
       const existing = await requestValue(tx.objectStore("stockMovements").index("product_id").getAll(productId));
       if (existing.some(item => item.workspace_id !== workspaceId)) throw new Error("WORKSPACE_MISMATCH");
@@ -319,6 +325,7 @@ export const localFirstStore = {
         if (productById.has(line.productId)) throw new Error("DUPLICATE_RECEIPT_PRODUCT");
         const product = await requestValue(productStore.get(line.productId));
         assertLocalWorkspaceOwnership(product, workspaceId);
+        if (product.stock_tracking === false) throw new Error("PRODUCT_STOCK_TRACKING_DISABLED");
         if ((product.currency || "BDT") !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
         if (line.unit && line.unit !== product.unit) throw new Error("PRODUCT_UNIT_MISMATCH");
         productById.set(line.productId, product);
@@ -416,6 +423,7 @@ export const localFirstStore = {
       for (const line of normalized) {
         const product = await requestValue(tx.objectStore("products").get(line.productId));
         assertLocalWorkspaceOwnership(product, workspaceId);
+        if (product.stock_tracking === false) throw new Error("PRODUCT_STOCK_TRACKING_DISABLED");
         if ((product.currency || "BDT") !== currency) throw new Error("WORKSPACE_CURRENCY_MISMATCH");
         if (product.unit !== line.unit) throw new Error("PRODUCT_UNIT_MISMATCH");
         const entry = byProduct.get(line.productId) || { product, quantityMilli: 0, lines: [] };
@@ -505,7 +513,8 @@ export const localFirstStore = {
   },
   async exportBackup(workspace) {
     if (!workspace?.id) throw new Error("WORKSPACE_ID_REQUIRED");
-    const [invoices, products, customers, purchaseReceipts, stockMovements, completedSales, operatingExpenses] = await Promise.all([
+    const [savedWorkspace, invoices, products, customers, purchaseReceipts, stockMovements, completedSales, operatingExpenses] = await Promise.all([
+      getRecord("workspace", workspace.id),
       listRecords("invoices", workspace.id), listRecords("products", workspace.id), listRecords("customers", workspace.id),
       listRecords("purchaseReceipts", workspace.id), listRecords("stockMovements", workspace.id),
       listRecords("completedSales", workspace.id), listRecords("operatingExpenses", workspace.id),
@@ -513,9 +522,9 @@ export const localFirstStore = {
     const currency = workspace.currency || "BDT";
     const withCurrency = records => records.map(record => ({ ...record, currency: record.currency || currency }));
     return {
-      schemaVersion: 4,
+      schemaVersion: 5,
       exportedAt: new Date().toISOString(),
-      workspace: { ...workspace, currency },
+      workspace: { ...(savedWorkspace || workspace), currency },
       data: { invoices: withCurrency(invoices), products: withCurrency(products), customers: withCurrency(customers), purchaseReceipts: withCurrency(purchaseReceipts), stockMovements: withCurrency(stockMovements), completedSales: withCurrency(completedSales), operatingExpenses: withCurrency(operatingExpenses) },
     };
   },
@@ -600,7 +609,14 @@ export const localFirstStore = {
         );
         if (existingWorkspace && (existingWorkspace.currency || "BDT") !== backupCurrency) throw new Error("BACKUP_CURRENCY_MISMATCH");
 
+        const existingProfileIsUnconfigured = existingWorkspace &&
+          (existingWorkspace.name || "My shop") === "My shop" &&
+          !String(existingWorkspace.address || "").trim() &&
+          !String(existingWorkspace.phone || "").trim() &&
+          !existingWorkspace.logo_data_url && !existingWorkspace.map_url;
+
         if (mode === "replace" ||
+            existingProfileIsUnconfigured ||
             shouldApplyBackupRecord(
               existingWorkspace || null,
               backup.workspace

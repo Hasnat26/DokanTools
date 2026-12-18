@@ -29,6 +29,7 @@ const ERROR_DETAILS = {
   LOCAL_RECORD_LIST_FAILED: "The browser could not load saved records.",
   LOCAL_RECORD_NOT_FOUND: "The saved record could not be found.",
   INVALID_PRODUCT_UNIT: "The product does not have a valid stock unit.",
+  PRODUCT_STOCK_TRACKING_DISABLED: "This catalogue item was saved without stock tracking. Enable stock tracking before recording opening stock, a purchase receipt, or a completed sale.",
   INVENTORY_AMOUNT_OVERFLOW: "The inventory amount exceeds the supported range.",
   INVENTORY_ALLOCATION_FAILED: "The inventory cost allocation could not reconcile to the recorded amount.",
   INVENTORY_BALANCE_INVALID: "The stock movement history produced an invalid inventory balance.",

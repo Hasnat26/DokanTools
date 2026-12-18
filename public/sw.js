@@ -1,5 +1,5 @@
 const CACHE_NAME = "dokantools-shell-v1";
-const SHELL = ["/", "/local-invoice/", "/manifest.webmanifest", "/offline.html"];
+const SHELL = ["/", "/quick-invoice/", "/local-invoice/", "/manifest.webmanifest", "/offline.html"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -27,7 +27,7 @@ self.addEventListener("fetch", event => {
         return response;
       } catch {
         const cache = await caches.open(CACHE_NAME);
-        return await cache.match(request) || await cache.match("/local-invoice/") || await cache.match("/offline.html");
+        return await cache.match(request) || await cache.match("/quick-invoice/") || await cache.match("/local-invoice/") || await cache.match("/offline.html");
       }
     })());
     return;

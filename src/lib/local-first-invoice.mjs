@@ -1,5 +1,7 @@
 import { calculateReceiptCostAllocation, parseInventoryQuantity } from "./local-inventory-domain.mjs";
 import { currencyMinorFactor, formatLocalCurrency, isLocalCurrency, parseCurrencyMinor } from "./local-currency.mjs";
+import { validateGoogleMapsUrl } from "./shop-branding.mjs";
+import { validateStoredLogo } from "./shop-logo.mjs";
 
 export function validateLocalUnitPrice(value, currency = "BDT") {
   const minor = parseCurrencyMinor(value, currency);
@@ -71,6 +73,8 @@ export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, cu
       name: String(shop?.name ?? "").trim(),
       address: String(shop?.address ?? "").trim(),
       phone: String(shop?.phone ?? "").trim(),
+      ...(typeof shop?.logoDataUrl === "string" && shop.logoDataUrl ? { logo_data_url: shop.logoDataUrl } : {}),
+      ...(typeof shop?.mapUrl === "string" && shop.mapUrl ? { map_url: shop.mapUrl } : {}),
     },
     customer: {
       name: String(customer?.name ?? "").trim(),
@@ -108,12 +112,14 @@ export function validateLocalBackup(backup) {
     value !== null && typeof value === "object" &&
     !Array.isArray(value);
 
-  if (!object(backup) || ![1, 2, 3, 4].includes(backup.schemaVersion) ||
+  if (!object(backup) || ![1, 2, 3, 4, 5].includes(backup.schemaVersion) ||
       !object(backup.workspace) ||
       !nonEmpty(backup.workspace.id) ||
       backup.workspace.id === "active" ||
       !object(backup.data) ||
       (backup.schemaVersion >= 4 && !isLocalCurrency(backup.workspace.currency)) ||
+      (backup.schemaVersion >= 5 && backup.workspace.logo_data_url !== undefined && backup.workspace.logo_data_url !== "" && !validateStoredLogo(backup.workspace.logo_data_url).ok) ||
+      (backup.schemaVersion >= 5 && backup.workspace.map_url !== undefined && backup.workspace.map_url !== "" && !validateGoogleMapsUrl(backup.workspace.map_url)) ||
       !Array.isArray(backup.data.invoices) ||
       !Array.isArray(backup.data.products) ||
       !Array.isArray(backup.data.customers) ||
@@ -164,6 +170,8 @@ export function validateLocalBackup(backup) {
             typeof record.shop.name !== "string" ||
             typeof record.shop.address !== "string" ||
             typeof record.shop.phone !== "string" ||
+            (backup.schemaVersion >= 5 && record.shop.logo_data_url !== undefined && record.shop.logo_data_url !== "" && !validateStoredLogo(record.shop.logo_data_url).ok) ||
+            (backup.schemaVersion >= 5 && record.shop.map_url !== undefined && record.shop.map_url !== "" && !validateGoogleMapsUrl(record.shop.map_url)) ||
             typeof record.customer.name !== "string" ||
             typeof record.customer.phone !== "string" ||
             (backup.schemaVersion >= 4 && record.currency !== backupCurrency) ||

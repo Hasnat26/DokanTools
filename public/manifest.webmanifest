@@ -1,12 +1,12 @@
 {
-  "name": "DokanTools Local Invoice Workspace",
+  "name": "DokanTools Quick Invoice",
   "short_name": "DokanTools",
-  "description": "Browser-first local invoice drafts and A6 PDF generation.",
-  "start_url": "/local-invoice/",
+  "description": "Browser-local quick invoice drafts and branded A6 PDF generation.",
+  "start_url": "/quick-invoice/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#176b52",
-  "lang": "bn",
+  "lang": "en",
   "icons": [{ "src": "/icon.svg", "sizes": "192x192 512x512", "type": "image/svg+xml", "purpose": "any maskable" }]
 }

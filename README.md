@@ -18,6 +18,8 @@ Keep products, stock, purchase costs, completed sales, expenses, and invoice dra
 
 </div>
 
+> **Quick Invoice:** [Open the browser-local Quick Invoice workflow](https://d863c85a.dokantools-v1-preview.pages.dev/quick-invoice/). Add shop branding, optional customer details, catalogue or custom items, and create a draft A6 PDF. **Invoice issuance remains OFF.**
+
 <br />
 
 <table>
@@ -69,6 +71,7 @@ For actual responsive workspace screens, see the [desktop screenshot](docs/scree
 | Sales and expenses | Completed sales post stock and COGS; operating expenses are recorded separately. Profit summaries are not tax or statutory accounting reports. |
 | Currencies | Supported workspace currency selection and currency-precision formatting. Amounts are never converted. Currency is locked after financial records exist. Existing BDT data and older backups retain their BDT meaning. See [supported currency behavior](src/lib/currency.mjs). |
 | Drafts and PDFs | Local drafts and A6 PDF generation are available. Drafting does not update stock; completed sale is a separate action. Formal invoice issuance is OFF. |
+| Quick Invoice and shop branding | Available at `/quick-invoice/`: shop logo, optional verified Google Maps URL/QR, customer fields, catalog/custom lines, save, download, and device share. Catalogue stock tracking is opt-in. See [Phase A workflow](docs/QUICK_INVOICE_PHASE_A.md). |
 | Backups | Export/import of browser-local JSON backups. Different-currency imports are rejected rather than converted. Google Drive backup is optional and requires owner-authorized OAuth configuration. |
 | Synchronization | Cross-device sync is not available for the browser-local workspace. Data belongs to its browser profile and device. |
 | Account-backed pages | Existing Supabase-backed routes are a separate, limited legacy area; they are not the local workspace. |
