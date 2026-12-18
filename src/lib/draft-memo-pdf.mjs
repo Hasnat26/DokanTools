@@ -227,9 +227,10 @@ export function createDraftMemoPdf(data) {
       doc.link(creditX, QR_Y, qrSize, qrSize, { url: data.creditDestination || DEFAULT_INVOICE_CREDIT_DESTINATION });
     }
     if (data.creditLogoDataUrl) doc.addImage(data.creditLogoDataUrl, "PNG", (W - 30) / 2, 138.5, 30, 7.7);
-    else { doc.setFont("helvetica", "bold"); doc.setFontSize(6.2); doc.setTextColor(...green); text("Created with DokanTools", W / 2, 144, { align: "center" }); }
+    doc.setFont("helvetica", "bold"); doc.setFontSize(6.2); doc.setTextColor(...green);
+    text("Created with DokanTools", W / 2, 147, { align: "center" });
     doc.setFont("helvetica", "normal"); doc.setFontSize(5.1); doc.setTextColor(...muted);
-    text("DRAFT ONLY - NOT AN ISSUED INVOICE", W / 2, 147.5, { align: "center" });
+    text("DRAFT ONLY - NOT AN ISSUED INVOICE", W / 2, 145, { align: "center" });
   }
 
   const pageCount = doc.getNumberOfPages();
