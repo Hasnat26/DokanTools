@@ -1,5 +1,5 @@
 import type { jsPDF } from "jspdf";
-type PdfShop = { name: string; owner?: string; address?: string; phone?: string; bin?: string; mapUrl?: string };
+type PdfShop = { name: string; owner?: string; address?: string; phone?: string; bin?: string; footerMessage?: string; footer_message?: string; mapUrl?: string };
 type PdfCustomer = { name?: string; phone?: string };
 type LegacyPdfData = {
   currency?: string; shop: PdfShop; customer?: PdfCustomer;

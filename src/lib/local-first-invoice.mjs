@@ -94,6 +94,7 @@ export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, cu
       ...(typeof shop?.logoDataUrl === "string" && shop.logoDataUrl ? { logo_data_url: shop.logoDataUrl } : {}),
       ...(typeof shop?.mapUrl === "string" && shop.mapUrl ? { map_url: shop.mapUrl } : {}),
       ...(typeof shop?.bin === "string" && shop.bin.trim() ? { bin: shop.bin.trim() } : {}),
+      ...(typeof shop?.footerMessage === "string" && shop.footerMessage.trim() ? { footer_message: shop.footerMessage.trim() } : {}),
     },
     customer: {
       name: String(customer?.name ?? "").trim(),
@@ -172,6 +173,8 @@ export function validateLocalBackup(backup) {
         const optional = record.optional;
         if (!object(optional) || (optional.orderType !== undefined && typeof optional.orderType !== "string") ||
             (optional.counterReference !== undefined && typeof optional.counterReference !== "string") ||
+            (optional.referenceNumber !== undefined && typeof optional.referenceNumber !== "string") ||
+            (optional.businessNote !== undefined && typeof optional.businessNote !== "string") ||
             (optional.paymentMethod !== undefined && typeof optional.paymentMethod !== "string") ||
             (optional.vatRate !== undefined && typeof optional.vatRate !== "string") ||
             (optional.vatInclusive !== undefined && typeof optional.vatInclusive !== "boolean") ||
@@ -203,6 +206,7 @@ export function validateLocalBackup(backup) {
             typeof record.shop.name !== "string" ||
             typeof record.shop.address !== "string" ||
             typeof record.shop.phone !== "string" ||
+            (record.shop.footer_message !== undefined && typeof record.shop.footer_message !== "string") ||
             (backup.schemaVersion >= 5 && record.shop.logo_data_url !== undefined && record.shop.logo_data_url !== "" && !validateStoredLogo(record.shop.logo_data_url).ok) ||
             (backup.schemaVersion >= 5 && record.shop.map_url !== undefined && record.shop.map_url !== "" && !validateGoogleMapsUrl(record.shop.map_url)) ||
             typeof record.customer.name !== "string" ||

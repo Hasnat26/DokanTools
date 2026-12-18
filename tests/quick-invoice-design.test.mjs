@@ -46,7 +46,7 @@ test("Quick Invoice PDF keeps both QR destinations and mandatory brand credit in
   ]);
   const pdf = createDraftMemoPdf({
     currency: "BDT", shop: { name: "Synthetic Shop", address: "Synthetic Address", phone: "555-0100", bin: "SYN-123", mapUrl: "https://maps.google.com/?q=synthetic" },
-    customer: { name: "Synthetic Customer", phone: "555-0101" }, optional: { orderType: "Takeaway", counterReference: "POS-1", paymentMethod: "Cash" },
+    customer: { name: "Synthetic Customer", phone: "555-0101" }, optional: { orderType: "Standard service", counterReference: "POS-1", paymentMethod: "Cash" },
     lines: [{ name: "Synthetic item", quantity: "2", unit: "Piece", unitPriceMinor: 5000, lineTotalMinor: 10000 }],
     totals: { subtotalMinor: 10000, discountMinor: 0, serviceChargeMinor: 0, vatMinor: 0, vatRate: "", vatInclusive: false, grandTotalMinor: 10000, paidMinor: null, dueMinor: null },
     logoDataUrl: logo, creditLogoDataUrl: credit, creditQrDataUrl: creditQr, shopQrDataUrl: shopQr,
@@ -61,12 +61,14 @@ test("Quick Invoice PDF keeps both QR destinations and mandatory brand credit in
   assert.ok(pdf.internal.pages[1].join(" ").includes("DRAFT ONLY - NOT AN ISSUED INVOICE"));
   const pageText = pdf.internal.pages[1].join(" ");
   assert.doesNotMatch(pageText, /[\u0980-\u09FF]/, "generated invoice text contains English characters only");
-  assert.ok(pageText.includes("Takeaway") && pageText.includes("POS-1") && pageText.includes("Cash"));
+  assert.ok(pageText.includes("Standard service") && pageText.includes("POS-1") && pageText.includes("Cash"));
 
   const minimal = createDraftMemoPdf({ currency: "BDT", shop: { name: "Synthetic Shop", address: "Synthetic Address", phone: "555-0100" }, lines: [{ name: "Item", quantity: "1", unit: "Piece", unitPriceMinor: 100, lineTotalMinor: 100 }], totals: { subtotalMinor: 100, discountMinor: 0, serviceChargeMinor: 0, vatMinor: 0, vatRate: "", vatInclusive: false, grandTotalMinor: 100, paidMinor: null, dueMinor: null } });
   const minimalText = minimal.internal.pages[1].join(" ");
   assert.ok(!minimalText.includes("Customer:") && !minimalText.includes("Payment Method:"));
-  assert.ok(!minimalText.includes("Discount") && !minimalText.includes("Balance due"));
+  assert.ok(!minimalText.includes("Discount") && !minimalText.includes("Balance Due"));
+  assert.ok(minimalText.includes("Thank you for your business!"));
+  assert.ok(!minimalText.includes("Order / service") && !minimalText.includes("Payment method:"));
 });
 
 test("three-item invoices fit A6 with order, counter, charges, VAT, payment and due details", async () => {
@@ -80,7 +82,7 @@ test("three-item invoices fit A6 with order, counter, charges, VAT, payment and 
   const pdf = createDraftMemoPdf({
     currency: "BDT", shop: { name: "Synthetic Badda Store", address: "12 Demo Road, Badda, Dhaka", phone: "555-0100", bin: "SYN-123", mapUrl: "https://maps.google.com/?q=synthetic" },
     customer: { name: "Synthetic Customer", phone: "555-0101" },
-    optional: { orderType: "Takeaway", counterReference: "POS-SYN-01", discount: "10.00", serviceCharge: "5.00", vatRate: "5", vatInclusive: false, paymentMethod: "Cash", paid: "100.00" },
+    optional: { orderType: "Standard service", counterReference: "POS-SYN-01", referenceNumber: "WEB-42", businessNote: "Synthetic service note", discount: "10.00", serviceCharge: "5.00", vatRate: "5", vatInclusive: false, paymentMethod: "Cash", paid: "100.00" },
     lines: [
       { name: "Fish", quantity: "2", unit: "Plate", unitPriceMinor: 15000, lineTotalMinor: 30000 },
       { name: "Egg", quantity: "3", unit: "Piece", unitPriceMinor: 2000, lineTotalMinor: 6000 },
@@ -89,10 +91,10 @@ test("three-item invoices fit A6 with order, counter, charges, VAT, payment and 
     totals, logoDataUrl: logo, creditLogoDataUrl: credit, creditQrDataUrl: qr, shopQrDataUrl: qr,
     draftReference: "SYN-3-ITEM", createdAt: "2026-12-18T08:00:00.000Z",
   });
-  assert.equal(pdf.getNumberOfPages(), 1, "a normal three-line invoice stays on one A6 page");
+    assert.equal(pdf.getNumberOfPages(), 1, "a normal three-line invoice stays on one A6 page");
   const output = pdf.output();
   const pageText = pdf.internal.pages.flat().join(" ");
-  for (const value of ["Synthetic Badda Store", "12 Demo Road", "Mobile: 555-0100", "BIN: SYN-123", "Fish", "Egg", "Lemon", "Discount", "Service charge", "VAT exclusive 5%", "GRAND TOTAL", "Paid by: Cash", "Balance due", "DRAFT ONLY - NOT AN ISSUED INVOICE"]) assert.ok(pageText.includes(value), `PDF must retain ${value}`);
+  for (const value of ["Synthetic Badda Store", "12 Demo Road", "Mobile: 555-0100", "BIN: SYN-123", "Fish", "Egg", "Lemon", "Discount", "Service charge", "VAT exclusive 5%", "Net Total", "Payment method: Cash", "Balance Due", "WEB-42", "Synthetic service note", "Thank you for your business!", "DRAFT ONLY - NOT AN ISSUED INVOICE"]) assert.ok(pageText.includes(value), `PDF must retain ${value}`);
   assert.ok(output.includes("github.com/Hasnat26/DokanTools#readme"));
   assert.ok(output.includes("maps.google.com/?q=synthetic"));
 });

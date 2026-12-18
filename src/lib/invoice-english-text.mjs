@@ -27,14 +27,15 @@ export function validateDraftMemoEnglish(data = {}) {
   if (!requireInvoiceEnglish(shop.address, "shop address")) throw new Error("SHOP_ADDRESS_REQUIRED: Enter the written shop address in English.");
   if (!requireInvoiceEnglish(shop.phone, "shop phone number")) throw new Error("SHOP_PHONE_REQUIRED: Enter the shop mobile number using English digits.");
   requireInvoiceEnglish(shop.bin, "BIN");
+  requireInvoiceEnglish(shop.footerMessage ?? shop.footer_message, "shop footer message");
   requireInvoiceEnglish(customer.name, "customer name");
   requireInvoiceEnglish(customer.phone, "customer phone number");
   requireInvoiceEnglish(data.draftReference, "draft reference");
-  for (const [key, label] of [["orderType", "order type"], ["counterReference", "counter / POS reference"], ["paymentMethod", "payment method"]]) {
+  for (const [key, label] of [["orderType", "order / service type"], ["counterReference", "counter / POS reference"], ["referenceNumber", "reference number"], ["businessNote", "business-specific note"], ["paymentMethod", "payment method"]]) {
     requireInvoiceEnglish(optional[key], label);
   }
   for (const [key, value] of Object.entries(optional)) {
-    if (![["orderType", "order type"], ["counterReference", "counter / POS reference"], ["paymentMethod", "payment method"]].some(([known]) => known === key)) {
+    if (![["orderType", "order / service type"], ["counterReference", "counter / POS reference"], ["referenceNumber", "reference number"], ["businessNote", "business-specific note"], ["paymentMethod", "payment method"]].some(([known]) => known === key)) {
       requireInvoiceEnglish(value, `optional ${key}`);
     }
   }
