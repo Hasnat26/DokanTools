@@ -100,6 +100,11 @@ try {
   await desktop.page.getByLabel("Unit price for line 2").fill("5.50");
   await desktop.page.getByLabel("Customer name (optional)").fill("Synthetic Customer");
   await desktop.page.getByLabel("Customer phone (optional)").fill("555-0101");
+  await desktop.page.locator("details").filter({ hasText: "Optional order, charges and payment details" }).locator("summary").click();
+  await desktop.page.getByLabel("Order type").selectOption("Takeaway");
+  await desktop.page.getByLabel("Counter / POS reference").fill("POS-01");
+  await desktop.page.getByLabel("Payment method").fill("Cash");
+  await desktop.page.getByLabel("Paid amount").fill("100.00");
   await desktop.page.getByText(/BDT\s*325\.50/).waitFor();
   await desktop.page.getByRole("button", { name: "Save draft locally" }).dblclick();
   await desktop.page.getByRole("status").filter({ hasText: "No stock changed" }).waitFor();
@@ -108,6 +113,10 @@ try {
   await desktop.page.reload({ waitUntil: "networkidle" });
   await desktop.page.getByRole("button", { name: "Reopen" }).click();
   assert.equal(await desktop.page.getByLabel("Customer name (optional)").inputValue(), "Synthetic Customer");
+  await desktop.page.locator("details").filter({ hasText: "Optional order, charges and payment details" }).locator("summary").click();
+  assert.equal(await desktop.page.getByLabel("Order type").inputValue(), "Takeaway", "optional order details persist in drafts");
+  assert.equal(await desktop.page.getByLabel("Counter / POS reference").inputValue(), "POS-01");
+  assert.equal(await desktop.page.getByLabel("Paid amount").inputValue(), "100.00");
   assert.equal(await desktop.page.getByLabel("Quantity for line 1").inputValue(), "2");
   await desktop.page.getByText("BDT 325.50", { exact: true }).waitFor();
   await desktop.page.getByRole("button", { name: "Generate branded A6 PDF" }).click();
@@ -135,6 +144,8 @@ try {
   assert.equal(backup.workspace.map_url, "https://maps.google.com/?q=Synthetic+QA+Shop");
   assert.equal(backup.data.stockMovements.length, 0, "draft workflow has no stock movements");
   assert.equal(backup.data.completedSales.length, 0, "draft workflow has no completed sales");
+  assert.equal(backup.data.invoices[0].optional.orderType, "Takeaway");
+  assert.equal(backup.data.invoices[0].optional.counterReference, "POS-01");
 
   const restored = await freshPage({ width: 1280, height: 900 });
   await restored.page.getByLabel("Restore local backup").setInputFiles(backupPath);
@@ -170,12 +181,14 @@ try {
   await desktop.context.setOffline(false);
   await fs.copyFile(pdfPath, path.join(artifacts, `quick-invoice-${artifactLabel}-desktop.pdf`));
   await desktop.page.screenshot({ path: path.join(artifacts, `quick-invoice-${artifactLabel}-desktop.png`), fullPage: true });
-  await desktop.page.getByRole("button", { name: "Remove logo" }).click();
-  assert.equal(await desktop.page.getByTestId("quick-logo-preview").count(), 0, "logo removal clears the preview");
+  const customLogoSrc = await desktop.page.getByTestId("quick-logo-preview").getAttribute("src");
+  await desktop.page.getByRole("button", { name: "Restore default logo" }).click();
+  await desktop.page.waitForFunction(src => document.querySelector('[data-testid="quick-logo-preview"]')?.getAttribute("src") !== src, customLogoSrc);
+  assert.notEqual(await desktop.page.getByTestId("quick-logo-preview").getAttribute("src"), customLogoSrc, "restoring default removes the custom logo");
   await desktop.page.getByRole("button", { name: "Save shop profile" }).click();
   await desktop.page.getByRole("status").filter({ hasText: "Shop profile saved" }).waitFor();
   await desktop.page.reload({ waitUntil: "networkidle" });
-  assert.equal(await desktop.page.getByTestId("quick-logo-preview").count(), 0, "logo removal persists after reload");
+  await desktop.page.getByTestId("quick-logo-preview").waitFor();
   await desktop.page.goto(`${baseURL}/local-invoice/`, { waitUntil: "networkidle" });
   await desktop.page.getByRole("heading", { name: "Local Invoice Workspace" }).waitFor();
   await desktop.page.getByText(/Synthetic Tea/).first().waitFor();

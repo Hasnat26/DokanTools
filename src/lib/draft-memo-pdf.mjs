@@ -1,39 +1,113 @@
 import { jsPDF } from "jspdf";
 import { formatLocalCurrency, isLocalCurrency, parseCurrencyMinor } from "./local-currency.mjs";
-import { logoPlacement } from "./shop-logo.mjs";
-const safe=v=>String(v??"").trim();
-export function createDraftMemoPdf(data){
- const currency=data.currency||"BDT";
-if(!isLocalCurrency(currency))throw new Error("UNSUPPORTED_CURRENCY");
-const money=value=>{
- const text=safe(value), tagged=text.match(/^([A-Z]{3})\s+(.+)$/);
- if(tagged&&tagged[1]!==currency)throw new Error("PDF_CURRENCY_MISMATCH");
- const amount=tagged?tagged[2]:text,minor=parseCurrencyMinor(amount,currency);
- return minor===null?`${currency} ${amount}`:formatLocalCurrency(minor,currency);
-};
- const doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a6",compress:true});
- const W=105,M=6,C=W-2*M;let y=7;
- doc.setTextColor(0,0,0);doc.setDrawColor(0,0,0);doc.setLineWidth(.25);
- // A shop mark is optional; preserve its proportions and keep it local to the PDF.
- doc.setFont("helvetica","bold");doc.setFontSize(8);let logoAdded=false;
- if(data.logoDataUrl&&/^data:image\/(?:png|jpeg|webp);base64,/i.test(data.logoDataUrl)){try{const format=data.logoDataUrl.slice(5,data.logoDataUrl.indexOf(";")).split("/")[1].toUpperCase();const props=doc.getImageProperties(data.logoDataUrl);const size=logoPlacement(props.width,props.height,C,{targetHeight:14,maxWidthRatio:.5});doc.addImage(data.logoDataUrl,format,W/2-size.width/2,y,size.width,size.height);logoAdded=true;y+=size.height+1;}catch{/* Vector shop mark fallback. */}}
- if(!logoAdded){doc.circle(W/2,y+3.5,3.5);doc.text((safe(data.shop?.name)||"S").slice(0,1).toUpperCase(),W/2,y+4.7,{align:"center"});y+=8;}
- doc.setFontSize(12);doc.text(doc.splitTextToSize(safe(data.shop?.name)||"Shop",C),W/2,y+3,{align:"center"});y+=6;
- doc.setFont("helvetica","normal");doc.setFontSize(8);
- for(const d of [data.shop?.owner?("Owner: "+data.shop.owner):"",data.shop?.address,data.shop?.phone].filter(Boolean)){const t=doc.splitTextToSize(safe(d),C);doc.text(t,W/2,y,{align:"center"});y+=t.length*3.5;}
- for(const d of [data.customer?.name?("Customer: "+data.customer.name):"",data.customer?.phone?("Phone: "+data.customer.phone):""]){if(!d)continue;const t=doc.splitTextToSize(safe(d),C);doc.text(t,W/2,y,{align:"center"});y+=t.length*3.5;}
- if(data.shop?.mapUrl){doc.text("Google Maps location",W/2,y,{align:"center"});doc.link(M,y-2,C,4,{url:data.shop.mapUrl});y+=4;}
- doc.line(M,y,W-M,y);y+=4;doc.setFont("helvetica","bold");doc.setFontSize(10);doc.text("Quick invoice draft",W/2,y,{align:"center"});y+=5;
- const widths=[37,13,19,24],xs=[M,M+37,M+50,M+69],head=["Product","Qty","Unit","Amount"];
- const cell=(x,top,w,h,text,bold=false,right=false)=>{doc.rect(x,top,w,h);doc.setFont("helvetica",bold?"bold":"normal");const t=doc.splitTextToSize(safe(text),w-2);doc.text(t,right?x+w-1:x+1,top+2.6,{align:right?"right":"left"});};
- doc.setFontSize(8);head.forEach((t,i)=>cell(xs[i],y,widths[i],6,t,true));y+=6;
- for(const line of data.lines||[]){const vals=[line.name,line.quantity+" "+line.unit,money(line.unitPrice),money(line.lineTotal)],wrapped=vals.map((v,i)=>doc.splitTextToSize(safe(v),widths[i]-2)),h=Math.max(6,...wrapped.map(t=>t.length*3.2+2));if(y+h>116)throw new Error("A6 PDF content overflow. Reduce bill lines or shorten product details.");vals.forEach((v,i)=>cell(xs[i],y,widths[i],h,v,false,i===3));y+=h;}
- y+=2;doc.setFont("helvetica","normal");doc.setFontSize(8);const t=data.totals||{};
- const rows=[["Subtotal",t.subtotal],["Discount",t.discount],[t.taxLabel||"VAT / Tax",t.tax],["Grand Total",t.grandTotal],["Paid",t.paid],["Due",t.due]].filter(r=>r[1]!==null&&r[1]!==undefined);
- for(const [label,value] of rows){if(y>119)throw new Error("A6 PDF totals overflow. Reduce bill lines or optional fields.");if(label==="Grand Total"){doc.line(M,y,W-M,y);y+=2;doc.setFont("helvetica","bold");}doc.text(safe(label),M,y);doc.text(money(value),W-M,y,{align:"right"});y+=4;}
- if(data.qrDataUrl){const q=17,qx=(W-q)/2,qy=120;if(y>qy-2)throw new Error("A6 PDF QR/footer overflow. Reduce bill lines.");doc.addImage(data.qrDataUrl,"PNG",qx,qy,q,q);doc.setFont("helvetica","normal");doc.setFontSize(8);doc.text(data.shop?.mapUrl?"Scan for shop location":"Scan to visit shop profile",W/2,qy+q+2,{align:"center"});}
- doc.setFont("helvetica","normal");doc.setFontSize(8);doc.line(M,143,W-M,143);doc.text("DRAFT ONLY - NOT AN ISSUED INVOICE. Thank you.",W/2,146,{align:"center"});
- if(doc.getNumberOfPages()!==1)throw new Error("A6 PDF must remain one page.");
- const s=doc.internal.pageSize;if(Math.abs(s.getWidth()-105)>.02||Math.abs(s.getHeight()-148)>.02)throw new Error("PDF page size is not A6 portrait.");
- return doc;
+import { DEFAULT_INVOICE_CREDIT_DESTINATION } from "./quick-invoice-branding.mjs";
+
+const clean = value => String(value ?? "").trim();
+
+export function createDraftMemoPdf(data) {
+  const currency = data.currency || "BDT";
+  if (!isLocalCurrency(currency)) throw new Error("UNSUPPORTED_CURRENCY");
+  const oldMinor = value => {
+    if (value == null || value === "") return null;
+    const tagged = String(value).match(/^([A-Z]{3})\s+(.+)$/);
+    if (tagged && tagged[1] !== currency) throw new Error("PDF_CURRENCY_MISMATCH");
+    return parseCurrencyMinor(tagged ? tagged[2] : String(value), currency);
+  };
+  if (!data.totals?.subtotalMinor) {
+    const oldTotals = data.totals || {};
+    data = { ...data,
+      lines: (data.lines || []).map(line => ({ ...line, unitPriceMinor: oldMinor(line.unitPrice) ?? 0, lineTotalMinor: oldMinor(line.lineTotal) ?? 0 })),
+      shopQrDataUrl: data.shopQrDataUrl || data.qrDataUrl || "",
+      totals: { subtotalMinor: oldMinor(oldTotals.subtotal) ?? 0, discountMinor: oldMinor(oldTotals.discount) ?? 0, serviceChargeMinor: 0, vatMinor: oldMinor(oldTotals.tax) ?? 0, vatRate: "", vatInclusive: false, grandTotalMinor: oldMinor(oldTotals.grandTotal) ?? 0, paidMinor: oldMinor(oldTotals.paid), dueMinor: oldMinor(oldTotals.due) },
+    };
+  }
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a6", compress: true });
+  const W = 105, H = 148, M = 7, R = W - M, C = W - 2 * M;
+  let y = 5;
+  const green = [7, 94, 80];
+  const text = (value, x, yy, options) => doc.text(clean(value), x, yy, options);
+  const rule = (yy, strong = false) => { doc.setDrawColor(...green); doc.setLineWidth(strong ? 0.45 : 0.18); doc.line(M, yy, R, yy); };
+  const wrap = (value, width) => doc.splitTextToSize(clean(value), width);
+  const money = minor => formatLocalCurrency(minor, currency);
+
+  // Supplied logo is the default. A custom shop logo replaces only this mark;
+  // the independent mandatory DokanTools credit remains in the footer.
+  if (data.logoDataUrl) {
+    try {
+      const format = data.logoDataUrl.slice(5, data.logoDataUrl.indexOf(";")).split("/")[1].toUpperCase();
+      const props = doc.getImageProperties(data.logoDataUrl);
+      const ratio = Math.min(24 / props.width, 13 / props.height);
+      doc.addImage(data.logoDataUrl, format, (W - props.width * ratio) / 2, y, props.width * ratio, props.height * ratio);
+      y += props.height * ratio + 1;
+    } catch { /* retain the printable name and mandatory DokanTools credit */ }
+  }
+  doc.setTextColor(...green); doc.setFont("helvetica", "bold"); doc.setFontSize(12);
+  const shopName = wrap(data.shop?.name || "Shop", C);
+  doc.text(shopName, W / 2, y + 3, { align: "center" }); y += shopName.length * 4.4 + 0.8;
+  doc.setTextColor(45, 55, 52); doc.setFont("helvetica", "normal"); doc.setFontSize(7.2);
+  for (const detail of [data.shop?.address, data.shop?.phone ? `Mobile: ${data.shop.phone}` : "", data.shop?.bin ? `BIN: ${data.shop.bin}` : ""].filter(Boolean)) {
+    const rows = wrap(detail, C); doc.text(rows, W / 2, y, { align: "center" }); y += rows.length * 3.1;
+  }
+  y += 1; rule(y, true); y += 4;
+  doc.setFont("helvetica", "bold"); doc.setTextColor(...green); doc.setFontSize(10); text("QUICK INVOICE", M, y); y += 3.5;
+  doc.setFont("helvetica", "normal"); doc.setTextColor(45, 55, 52); doc.setFontSize(6.6);
+  const now = data.createdAt ? new Date(data.createdAt) : new Date();
+  const dateTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+  text(`Draft ref: ${clean(data.draftReference || "DRAFT")}`, M, y);
+  text(dateTime, R, y, { align: "right" }); y += 3.2;
+  for (const [label, value] of [["Customer", data.customer?.name], ["Mobile", data.customer?.phone], ["Order type", data.optional?.orderType], ["Counter / POS", data.optional?.counterReference]]) {
+    if (!value) continue;
+    const left = `${label}: ${clean(value)}`, rows = wrap(left, C);
+    doc.text(rows, M, y); y += rows.length * 3;
+  }
+  y += 1; rule(y); y += 3;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(6.1);
+  doc.text("Item", M, y); doc.text("Qty", 60, y, { align: "right" }); doc.text("Rate", 79, y, { align: "right" }); doc.text("Amount", R, y, { align: "right" }); y += 1.5; rule(y); y += 3;
+  doc.setFont("helvetica", "normal"); doc.setFontSize(6.3);
+  for (const line of data.lines || []) {
+    const item = wrap(line.name, 39), qty = `${clean(line.quantity)} ${clean(line.unit)}`.trim();
+    const qtyLines = wrap(qty, 12); const rowH = Math.max(item.length, qtyLines.length) * 2.7 + 1.7;
+    if (y + rowH > 116) throw new Error("A6 PDF content overflow. Reduce bill lines or optional details.");
+    doc.text(item, M, y); doc.text(qtyLines, 60, y, { align: "right" }); doc.text(money(line.unitPriceMinor), 79, y, { align: "right" }); doc.text(money(line.lineTotalMinor), R, y, { align: "right" });
+    y += rowH; doc.setDrawColor(215, 225, 221); doc.setLineWidth(0.12); doc.line(M, y - 0.7, R, y - 0.7);
+  }
+  y += 1.3; rule(y); y += 3.4;
+  doc.setFont("helvetica", "normal"); doc.setFontSize(7);
+  const totals = data.totals;
+  const totalRow = (label, amount, bold = false, color = [45, 55, 52]) => {
+    if (amount === null || amount === undefined) return;
+    if (y > 117) throw new Error("A6 PDF totals overflow. Reduce optional fields or bill lines.");
+    doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setTextColor(...color); text(label, M, y); text(money(amount), R, y, { align: "right" }); y += bold ? 4.1 : 3.4;
+  };
+  totalRow("Subtotal", totals.subtotalMinor);
+  if (data.optional?.discount) totalRow("Discount", -totals.discountMinor);
+  if (data.optional?.serviceCharge) totalRow("Service charge", totals.serviceChargeMinor);
+  if (data.optional?.vatRate) totalRow(`VAT${totals.vatInclusive ? " included" : " exclusive"} ${totals.vatRate}%`, totals.vatMinor);
+  y += 1.2; rule(y, true); y += 3.2; totalRow("GRAND TOTAL", totals.grandTotalMinor, true, green);
+  if (data.optional?.paymentMethod) { doc.setFont("helvetica", "normal"); doc.setTextColor(45,55,52); text(`Paid by: ${data.optional.paymentMethod}`, M, y); y += 3.3; }
+  if (data.optional?.paid) totalRow("Paid", totals.paidMinor);
+  totalRow("Balance due", totals.dueMinor, true);
+
+  // The supplied promotional QR is always kept separate from the optional shop QR.
+  const creditQr = data.creditQrDataUrl;
+  const shopQr = data.shopQrDataUrl;
+  const qrSize = shopQr ? 13 : 16;
+  const leftX = shopQr ? W / 2 - qrSize - 5 : W / 2 - qrSize - 2;
+  const rightX = shopQr ? W / 2 + 5 : W / 2 + 2;
+  const qrY = 117;
+  if (y > qrY - 2) throw new Error("A6 PDF QR/footer overflow. Reduce bill lines or optional fields.");
+  if (shopQr) {
+    doc.addImage(shopQr, "PNG", leftX, qrY, qrSize, qrSize);
+    doc.setFontSize(5.4); doc.setTextColor(45,55,52); doc.text("Shop location", leftX + qrSize / 2, qrY + qrSize + 2, { align: "center" });
+  }
+  if (creditQr) doc.addImage(creditQr, "PNG", rightX, qrY, qrSize, qrSize);
+  // Supplied brand credit artwork is PNG-rendered from its provided SVG asset.
+  if (data.creditLogoDataUrl) doc.addImage(data.creditLogoDataUrl, "PNG", (W - 30) / 2, 138.5, 30, 7.7);
+  else { doc.setFont("helvetica", "bold"); doc.setFontSize(6.2); doc.setTextColor(...green); text("Created with DokanTools", W / 2, 144, { align: "center" }); }
+  if (creditQr) doc.link(rightX, qrY, qrSize, qrSize, { url: data.creditDestination || DEFAULT_INVOICE_CREDIT_DESTINATION });
+  if (shopQr && data.shop?.mapUrl) doc.link(leftX, qrY, qrSize, qrSize, { url: data.shop.mapUrl });
+  doc.setFont("helvetica", "normal"); doc.setFontSize(5.1); doc.setTextColor(95, 105, 101);
+  text("DRAFT ONLY - NOT AN ISSUED INVOICE", W / 2, 147.5, { align: "center" });
+  if (doc.getNumberOfPages() !== 1 || Math.abs(doc.internal.pageSize.getWidth() - 105) > 0.02 || Math.abs(doc.internal.pageSize.getHeight() - 148) > 0.02) throw new Error("PDF must remain one readable A6 page.");
+  return doc;
 }

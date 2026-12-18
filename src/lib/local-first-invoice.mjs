@@ -42,12 +42,30 @@ export function calculateLocalInvoice(lines, currency = "BDT") {
   return { valid: true, reason: null, lineTotalsMinor, totalMinor };
 }
 
+// All adjustments are integer minor units. VAT is rounded half-up once on the
+// taxable base; inclusive prices extract the VAT already present in subtotal.
+/** @param {{subtotalMinor:number, discountMinor?:number, serviceChargeMinor?:number, vatRate?:string, vatInclusive?:boolean, paidMinor?:number|null}} input */
+export function calculateQuickInvoiceTotals({ subtotalMinor, discountMinor = 0, serviceChargeMinor = 0, vatRate = "", vatInclusive = false, paidMinor = null }) {
+  const invalid = reason => ({ valid: false, reason, subtotalMinor, discountMinor, serviceChargeMinor, vatMinor: 0, grandTotalMinor: 0, paidMinor, dueMinor: null, vatRate: String(vatRate ?? ""), vatInclusive: Boolean(vatInclusive) });
+  if (![subtotalMinor, discountMinor, serviceChargeMinor].every(Number.isSafeInteger) || subtotalMinor < 0 || discountMinor < 0 || serviceChargeMinor < 0 || discountMinor > subtotalMinor) return invalid("INVALID_ADJUSTMENTS");
+  const rateText = String(vatRate ?? "").trim();
+  if (rateText && (!/^(?:0|[1-9]\d?)(?:\.\d{1,2})?$/.test(rateText) || Number(rateText) > 100)) return invalid("INVALID_VAT_RATE");
+  const base = subtotalMinor - discountMinor;
+  const rate = rateText ? Number(rateText) : 0;
+  const vatMinor = rate ? Math.round(vatInclusive ? base * rate / (100 + rate) : base * rate / 100) : 0;
+  const grandTotalMinor = base + serviceChargeMinor + (vatInclusive ? 0 : vatMinor);
+  if (!Number.isSafeInteger(grandTotalMinor) || grandTotalMinor < 0 || !Number.isSafeInteger(vatMinor)) return invalid("TOTAL_OVERFLOW");
+  if (paidMinor !== null && (!Number.isSafeInteger(paidMinor) || paidMinor < 0 || paidMinor > grandTotalMinor)) return invalid("INVALID_PAID_AMOUNT");
+  return { valid: true, subtotalMinor, discountMinor, serviceChargeMinor, vatMinor, grandTotalMinor, paidMinor, dueMinor: paidMinor === null ? null : grandTotalMinor - paidMinor, vatRate: rateText, vatInclusive: Boolean(vatInclusive) };
+}
+
 export function formatLocalBDT(minor) {
   if (!Number.isSafeInteger(minor) || minor < 0) return "—";
   return formatLocalCurrency(minor, "BDT").replace(/^BDT\s*/, "");
 }
 
-export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, currency = "BDT", id = globalThis.crypto?.randomUUID?.() }) {
+/** @param {{workspaceId:string, shop?:any, customer?:any, lines:any[], currency?:string, optional?:Record<string, unknown>, id?:string}} input */
+export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, currency = "BDT", optional = {}, id = globalThis.crypto?.randomUUID?.() }) {
   if (!workspaceId || !id) throw new Error("WORKSPACE_AND_INVOICE_ID_REQUIRED");
   if (!isLocalCurrency(currency)) throw new Error("UNSUPPORTED_CURRENCY");
   const calculation = calculateLocalInvoice(lines, currency);
@@ -75,11 +93,13 @@ export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, cu
       phone: String(shop?.phone ?? "").trim(),
       ...(typeof shop?.logoDataUrl === "string" && shop.logoDataUrl ? { logo_data_url: shop.logoDataUrl } : {}),
       ...(typeof shop?.mapUrl === "string" && shop.mapUrl ? { map_url: shop.mapUrl } : {}),
+      ...(typeof shop?.bin === "string" && shop.bin.trim() ? { bin: shop.bin.trim() } : {}),
     },
     customer: {
       name: String(customer?.name ?? "").trim(),
       phone: String(customer?.phone ?? "").trim(),
     },
+    optional: { ...optional },
     lines: lines.map(line => ({
       name: String(line.name).trim(),
       quantity: String(line.quantity),
@@ -147,6 +167,19 @@ export function validateLocalBackup(backup) {
       }
 
       ids.add(record.id);
+
+      if (storeName === "invoices" && record.optional !== undefined) {
+        const optional = record.optional;
+        if (!object(optional) || (optional.orderType !== undefined && typeof optional.orderType !== "string") ||
+            (optional.counterReference !== undefined && typeof optional.counterReference !== "string") ||
+            (optional.paymentMethod !== undefined && typeof optional.paymentMethod !== "string") ||
+            (optional.vatRate !== undefined && typeof optional.vatRate !== "string") ||
+            (optional.vatInclusive !== undefined && typeof optional.vatInclusive !== "boolean") ||
+            !["discountMinor", "serviceChargeMinor"].every(key => optional[key] === undefined || (Number.isSafeInteger(optional[key]) && optional[key] >= 0)) ||
+            (optional.paidMinor !== undefined && optional.paidMinor !== null && (!Number.isSafeInteger(optional.paidMinor) || optional.paidMinor < 0))) throw new Error("INVALID_BACKUP_INVOICE_OPTIONAL_FIELDS");
+        const totals = calculateQuickInvoiceTotals({ subtotalMinor: record.total_minor, ...optional });
+        if (!totals.valid) throw new Error("INVALID_BACKUP_INVOICE_OPTIONAL_FIELDS");
+      }
 
       if (storeName === "products") {
         if (!nonEmpty(record.name) ||

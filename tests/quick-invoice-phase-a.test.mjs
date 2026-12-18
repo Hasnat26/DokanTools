@@ -65,6 +65,7 @@ test("draft save preserves stock ledger and branded backup data without issuing"
       workspaceId: workspace.id, id: "phase-a-draft", currency: "BDT",
       shop: { name: workspace.name, address: workspace.address, phone: workspace.phone, logoDataUrl: workspace.logo_data_url, mapUrl: workspace.map_url },
       customer: { name: "Synthetic Customer", phone: "" },
+      optional: { orderType: "Takeaway", counterReference: "POS-01", discount: "5.00", discountMinor: 500, serviceCharge: "0.00", serviceChargeMinor: 0, vatRate: "5", vatInclusive: false, paymentMethod: "Cash", paid: "100.00", paidMinor: 10000 },
       lines: [{ name: "Synthetic tea", quantity: "1", unit: "Box", unitPrice: "160.00", productId: "phase-a-tracked-item", catalogUnitPrice: "160.00" }],
     });
     await localFirstStore.saveInvoice(invoice, workspace.id);
@@ -80,6 +81,8 @@ test("draft save preserves stock ledger and branded backup data without issuing"
     assert.equal(backup.workspace.map_url, workspace.map_url);
     assert.equal(backup.data.invoices[0].shop.logo_data_url, workspace.logo_data_url);
     assert.equal(backup.data.invoices[0].shop.map_url, workspace.map_url);
+    assert.equal(backup.data.invoices[0].optional.orderType, "Takeaway");
+    assert.equal(backup.data.invoices[0].optional.discountMinor, 500);
 
     await deleteDatabase();
     await saveLocalWorkspace({ ...workspace, name: "My shop", address: "", phone: "", logo_data_url: "", map_url: "" });
@@ -88,6 +91,7 @@ test("draft save preserves stock ledger and branded backup data without issuing"
     assert.equal(restored.workspace.currency, "BDT");
     assert.equal(restored.workspace.logo_data_url, workspace.logo_data_url);
     assert.equal(restored.workspace.map_url, workspace.map_url);
+    assert.equal((await localFirstStore.getInvoice(invoice.id)).optional.counterReference, "POS-01");
     const restoredMovements = await localFirstStore.listStockMovements(workspace.id);
     assert.equal(restoredMovements.length, before.length);
     assert.equal(restoredMovements[0].quantityDeltaMilli, before[0].quantityDeltaMilli);
