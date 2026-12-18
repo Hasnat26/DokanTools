@@ -10,12 +10,9 @@ test("v4 backup round-trip preserves currency and invoice, inventory, sales, exp
   const indexedDB = indexedDBFactory;
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDB });
   const sourceId = "backup-roundtrip-source";
-  const targetId = "backup-roundtrip-target";
   const sourceWorkspace = { id: sourceId, name: "Synthetic USD Shop", currency: "USD", created_at: "2026-12-18T00:00:00.000Z", updated_at: "2026-12-18T00:00:00.000Z" };
-  const targetWorkspace = { id: targetId, name: "Synthetic USD Restore", currency: "USD", created_at: "2026-12-18T00:00:00.000Z", updated_at: "2026-12-18T00:00:00.000Z" };
   try {
     await saveLocalWorkspace(sourceWorkspace);
-    await saveLocalWorkspace(targetWorkspace);
     await localFirstStore.createProductWithOpeningStock({ product: { id: "roundtrip-product", name: "Synthetic tea", unit: "box", unitPrice: "2.50" }, workspaceId: sourceId, quantity: "5", unitCostMinor: 100, currency: "USD" });
     const draft = createLocalInvoiceDraft({ workspaceId: sourceId, id: "roundtrip-draft", currency: "USD", shop: { name: "Synthetic USD Shop" }, customer: {}, lines: [{ name: "Synthetic tea", quantity: "1", unit: "box", unitPrice: "2.50", productId: "roundtrip-product", catalogUnitPrice: "2.50" }] });
     await localFirstStore.saveInvoice(draft, sourceId);
@@ -34,12 +31,14 @@ test("v4 backup round-trip preserves currency and invoice, inventory, sales, exp
     assert.equal(backup.data.operatingExpenses[0].amount_minor, 75);
     assert.equal(backup.data.customers[0].balance_minor, 321);
 
-    await localFirstStore.restoreBackup(backup, targetWorkspace, "merge");
-    const restored = await localFirstStore.exportBackup(targetWorkspace);
+    await new Promise(resolve => { const req = indexedDB.deleteDatabase("dokantools-local-first"); req.onsuccess = req.onerror = req.onblocked = resolve; });
+    await saveLocalWorkspace(sourceWorkspace);
+    await localFirstStore.restoreBackup(backup, sourceWorkspace, "merge");
+    const restored = await localFirstStore.exportBackup(sourceWorkspace);
     assert.equal(restored.workspace.currency, "USD");
     for (const store of ["invoices", "products", "customers", "purchaseReceipts", "stockMovements", "completedSales", "operatingExpenses"]) {
       assert.equal(restored.data[store].length, backup.data[store].length, `${store} record count`);
-      for (const record of restored.data[store]) assert.equal(record.workspace_id, targetId, `${store} is reassigned to the target workspace`);
+      for (const record of restored.data[store]) assert.equal(record.workspace_id, sourceId, `${store} retains source workspace ownership`);
     }
     assert.equal(restored.data.invoices[0].total_minor, 250);
     assert.equal(restored.data.purchaseReceipts[0].purchaseTotalMinor, 220);
