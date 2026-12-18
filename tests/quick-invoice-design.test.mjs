@@ -65,4 +65,33 @@ test("Quick Invoice PDF keeps both QR destinations and mandatory brand credit in
   const minimal = createDraftMemoPdf({ currency: "BDT", shop: { name: "Synthetic Shop" }, lines: [{ name: "Item", quantity: "1", unit: "Piece", unitPriceMinor: 100, lineTotalMinor: 100 }], totals: { subtotalMinor: 100, discountMinor: 0, serviceChargeMinor: 0, vatMinor: 0, vatRate: "", vatInclusive: false, grandTotalMinor: 100, paidMinor: null, dueMinor: null } });
   const minimalText = minimal.internal.pages[1].join(" ");
   assert.ok(!minimalText.includes("Customer:") && !minimalText.includes("Payment Method:"));
+  assert.ok(!minimalText.includes("Discount") && !minimalText.includes("Balance due"));
+});
+
+test("three-item invoices fit A6 with order, counter, charges, VAT, payment and due details", async () => {
+  const asset = async file => `data:image/png;base64,${(await readFile(new URL(`../public/invoice-assets/${file}`, import.meta.url))).toString("base64")}`;
+  const [logo, credit, qr] = await Promise.all([asset("DokanTools-Icon.png"), asset("DokanTools-Invoice-Credit@4x.png"), asset("DokanTools-QR-Credit-Code.png")]);
+  const totals = calculateQuickInvoiceTotals({ subtotalMinor: 38000, discountMinor: 1000, serviceChargeMinor: 500, vatRate: "5", paidMinor: 10000 });
+  assert.equal(totals.valid, true);
+  assert.equal(totals.vatMinor, 1850);
+  assert.equal(totals.grandTotalMinor, 39350);
+  assert.equal(totals.dueMinor, 29350);
+  const pdf = createDraftMemoPdf({
+    currency: "BDT", shop: { name: "Synthetic Badda Store", address: "12 Demo Road, Badda, Dhaka", phone: "555-0100", bin: "SYN-123", mapUrl: "https://maps.google.com/?q=synthetic" },
+    customer: { name: "Synthetic Customer", phone: "555-0101" },
+    optional: { orderType: "Takeaway", counterReference: "POS-SYN-01", discount: "10.00", serviceCharge: "5.00", vatRate: "5", vatInclusive: false, paymentMethod: "Cash", paid: "100.00" },
+    lines: [
+      { name: "Fish", quantity: "2", unit: "Plate", unitPriceMinor: 15000, lineTotalMinor: 30000 },
+      { name: "Egg", quantity: "3", unit: "Piece", unitPriceMinor: 2000, lineTotalMinor: 6000 },
+      { name: "Lemon", quantity: "2", unit: "Piece", unitPriceMinor: 1000, lineTotalMinor: 2000 },
+    ],
+    totals, logoDataUrl: logo, creditLogoDataUrl: credit, creditQrDataUrl: qr, shopQrDataUrl: qr,
+    draftReference: "SYN-3-ITEM", createdAt: "2026-12-18T08:00:00.000Z",
+  });
+  assert.equal(pdf.getNumberOfPages(), 1, "a normal three-line invoice stays on one A6 page");
+  const output = pdf.output();
+  const pageText = pdf.internal.pages.flat().join(" ");
+  for (const value of ["Synthetic Badda Store", "12 Demo Road", "Mobile: 555-0100", "BIN: SYN-123", "Fish", "Egg", "Lemon", "Discount", "Service charge", "VAT exclusive 5%", "GRAND TOTAL", "Paid by: Cash", "Balance due", "DRAFT ONLY - NOT AN ISSUED INVOICE"]) assert.ok(pageText.includes(value), `PDF must retain ${value}`);
+  assert.ok(output.includes("github.com/Hasnat26/DokanTools#readme"));
+  assert.ok(output.includes("maps.google.com/?q=synthetic"));
 });

@@ -26,6 +26,7 @@ base.hash = "";
 
 const checks = [
   { path: "/", label: "home page", type: /text\/html/i },
+  { path: "quick-invoice/", label: "Quick Invoice route", type: /text\/html/i },
   { path: "local-invoice/", label: "local invoice route", type: /text\/html/i },
   { path: "manifest.webmanifest", label: "PWA manifest", type: /application\/(manifest\+json|json)/i },
   { path: "sw.js", label: "service worker", type: /(javascript|ecmascript)/i },
@@ -45,10 +46,10 @@ for (const check of checks) {
     if (check.path === "manifest.webmanifest" && ok) {
       try {
         const manifest = JSON.parse(body);
-        if (manifest.start_url !== "/local-invoice/" || manifest.scope !== "/") {
+        if (manifest.start_url !== "/quick-invoice/" || manifest.scope !== "/") {
           console.error("FAIL manifest start_url/scope mismatch:", manifest.start_url, manifest.scope);
           failed = true;
-        } else console.log("PASS manifest start_url=/local-invoice/; scope=/");
+        } else console.log("PASS manifest start_url=/quick-invoice/; scope=/");
       } catch {
         console.error("FAIL manifest is not valid JSON");
         failed = true;

@@ -100,4 +100,9 @@ test("PWA manifest and service worker are present", () => {
   assert.match(worker, /\/quick-invoice\//);
   const manifest = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8"));
   assert.equal(manifest.start_url, "/quick-invoice/");
+  const previewSmoke = readFileSync("scripts/verify-cloudflare-preview.mjs", "utf8");
+  assert.match(previewSmoke, /path: "quick-invoice\/", label: "Quick Invoice route"/);
+  assert.match(previewSmoke, /manifest\.start_url !== "\/quick-invoice\/"/);
+  assert.match(previewSmoke, /manifest\.scope !== "\/"/);
+  assert.match(previewSmoke, /offline fallback/);
 });

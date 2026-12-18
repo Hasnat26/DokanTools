@@ -98,14 +98,22 @@ try {
   await desktop.page.getByLabel("Unit for line 2").fill("Pack");
   await desktop.page.getByLabel("Quantity for line 2").fill("1");
   await desktop.page.getByLabel("Unit price for line 2").fill("5.50");
+  await desktop.page.getByRole("button", { name: "+ Add another item" }).click();
+  await desktop.page.getByLabel("Item name for line 3").fill("Synthetic optional item");
+  await desktop.page.getByLabel("Unit for line 3").fill("Piece");
+  await desktop.page.getByLabel("Quantity for line 3").fill("1");
+  await desktop.page.getByLabel("Unit price for line 3").fill("10.00");
   await desktop.page.getByLabel("Customer name (optional)").fill("Synthetic Customer");
   await desktop.page.getByLabel("Customer phone (optional)").fill("555-0101");
   await desktop.page.locator("details").filter({ hasText: "Optional order, charges and payment details" }).locator("summary").click();
   await desktop.page.getByLabel("Order type").selectOption("Takeaway");
   await desktop.page.getByLabel("Counter / POS reference").fill("POS-01");
+  await desktop.page.getByLabel("Discount amount").fill("10.00");
+  await desktop.page.getByLabel("Service charge").fill("5.00");
+  await desktop.page.getByLabel("VAT rate").fill("5");
   await desktop.page.getByLabel("Payment method").fill("Cash");
   await desktop.page.getByLabel("Paid amount").fill("100.00");
-  await desktop.page.getByText(/BDT\s*325\.50/).waitFor();
+  await desktop.page.getByText(/BDT\s*346\.78/).waitFor();
   await desktop.page.getByRole("button", { name: "Save draft locally" }).dblclick();
   await desktop.page.getByRole("status").filter({ hasText: "No stock changed" }).waitFor();
   assert.equal(await desktop.page.getByText(/1 saved draft/).count(), 1, "rapid repeat submission keeps one draft");
@@ -116,9 +124,12 @@ try {
   await desktop.page.locator("details").filter({ hasText: "Optional order, charges and payment details" }).locator("summary").click();
   assert.equal(await desktop.page.getByLabel("Order type").inputValue(), "Takeaway", "optional order details persist in drafts");
   assert.equal(await desktop.page.getByLabel("Counter / POS reference").inputValue(), "POS-01");
+  assert.equal(await desktop.page.getByLabel("Discount amount").inputValue(), "10.00");
+  assert.equal(await desktop.page.getByLabel("Service charge").inputValue(), "5.00");
+  assert.equal(await desktop.page.getByLabel("VAT rate").inputValue(), "5");
   assert.equal(await desktop.page.getByLabel("Paid amount").inputValue(), "100.00");
   assert.equal(await desktop.page.getByLabel("Quantity for line 1").inputValue(), "2");
-  await desktop.page.getByText("BDT 325.50", { exact: true }).waitFor();
+  await desktop.page.getByText("BDT 346.78", { exact: true }).waitFor();
   await desktop.page.getByRole("button", { name: "Generate branded A6 PDF" }).click();
   await desktop.page.getByRole("status").filter({ hasText: "Branded A6 PDF generated" }).waitFor();
   const downloadEvent = desktop.page.waitForEvent("download");
@@ -146,6 +157,10 @@ try {
   assert.equal(backup.data.completedSales.length, 0, "draft workflow has no completed sales");
   assert.equal(backup.data.invoices[0].optional.orderType, "Takeaway");
   assert.equal(backup.data.invoices[0].optional.counterReference, "POS-01");
+  assert.equal(backup.data.invoices[0].optional.discountMinor, 1000);
+  assert.equal(backup.data.invoices[0].optional.serviceChargeMinor, 500);
+  assert.equal(backup.data.invoices[0].optional.vatRate, "5");
+  assert.equal(backup.data.invoices[0].optional.paidMinor, 10000);
 
   const restored = await freshPage({ width: 1280, height: 900 });
   await restored.page.getByLabel("Restore local backup").setInputFiles(backupPath);
