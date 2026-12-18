@@ -2,7 +2,7 @@
 
 **Status:** V1 scope is documented; hosted and external acceptance remains pending. This record is not deployment or release authorization.
 
-**Application and regression-test SHA:** `75c5681a5b80440a6175bf5b9da96ec9ab1f9a8e`
+**Verification checkpoint SHA:** `453370c9c566e65661f5b229dc0202086a9d37c3`
 **Invoice issuance:** OFF. Local invoice PDFs are drafts, not issued invoices.
 
 ## Included and verified in the local application
@@ -36,27 +36,29 @@ Historical generators, samples, tests and acceptance artifacts remain in Git for
 
 ## Automated checks
 
-The application/test tree at `75c5681a5b80440a6175bf5b9da96ec9ab1f9a8e` was checked locally with synthetic data:
+The application/test tree at `453370c9c566e65661f5b229dc0202086a9d37c3` was checked locally with synthetic data:
 
 | Check | Result |
 |---|---|
-| `npm.cmd test` | PASS: 191 tests; 187 passed, 0 failed, 4 skipped. Two existing Map-oracle tests are intentionally skipped; the retained-PDF check skipped because `pdfinfo` is unavailable; the IndexedDB backup round-trip skipped because `fake-indexeddb` is absent from this checkout. |
+| `npm.cmd ci` | PASS from the committed lockfile; installed 491 packages. npm reported 12 audit advisories (1 low, 7 moderate, 2 high, 2 critical) and blocked install scripts for `core-js` and `unrs-resolver`. |
+| `npm.cmd test` | PASS: 191 tests; 188 passed, 0 failed, 3 skipped. Two existing Map-oracle tests are model-only; retained-PDF geometry is skipped because `pdfinfo` is unavailable. The IndexedDB v4 backup/restore regression ran and passed. |
 | Focused PDF/UI contract tests | PASS: 16/16 (`tests/pdf-sharing-and-generation.test.mjs`, `tests/static-pwa-contract.test.mjs`). |
+| `node --test tests/local-backup-roundtrip.test.mjs` | PASS: 1/1 using fake IndexedDB and synthetic records; USD currency, draft total, customer balance, receipt, stock ledger, completed sale, expense and same-workspace ownership survived export, database recreation and restore. |
 | `npm.cmd run lint` | PASS: 0 errors, 3 existing `<img>` warnings. |
 | `npm.cmd run verify:sql` | PASS: static schema/migration checks only; not a PostgreSQL runtime check. |
 | `git diff --check` | PASS. |
-| `npm.cmd run typecheck` | BLOCKED: stale `.next/types` references removed `src/app/shop/[shopId]/page.ts`; `capacitor.config.ts` also cannot resolve missing `@capacitor/cli`. |
-| `npm.cmd run build` | BLOCKED during type validation by missing `@capacitor/cli`. |
+| `npm.cmd run build` | PASS: static export generated 16 pages; 3 existing image warnings. |
+| `npm.cmd run typecheck` | PASS after the fresh production build regenerated `.next/types`. |
 
-No packages were installed. The backup round-trip regression is enabled when the declared `fake-indexeddb` dev dependency is available; it has not passed in this checkout. The retained reference-PDF geometry check also needs Poppler `pdfinfo`.
+Root causes were an incomplete `node_modules` tree despite the lockfile declarations and stale ignored `.next/types` from a prior route tree. `npm ci` restored the declared Capacitor CLI and fake IndexedDB dependencies; a clean Next production build regenerated route types. No manifest or lockfile changes were required. Poppler `pdfinfo` is not installed, so the retained reference-PDF geometry test remains skipped; no system packages were installed.
 
 ## Remaining external acceptance gates
 
-- Obtain current exact-main CI and a successful production build/typecheck in a complete dependency checkout.
-- Run the IndexedDB v4 backup/restore regression with installed test dependencies; verify currency, drafts, receipt/stock ledger, completed sale, customer balance and expenses remain unchanged.
+- Review the 12 dependency audit advisories reported during `npm ci`; no dependency audit remediation was part of this checkpoint.
+- Install/enable Poppler in the verification environment if the retained reference-PDF geometry test must run; it is not required for the A6 generator unit tests.
 - Record a current hosted preview and demo against an approved non-production environment.
 - Complete provider-native backup and separate-target restore rehearsal with measured recovery point/time; no hosted recovery evidence is claimed.
 - Complete independent Auth/PostgREST review and any required owner approval; keep historical CH-4 tests labeled to their legacy schema.
 - Complete physical A6 printer, Android native sharing, and recipient-delivery acceptance only if those Phase 2 capabilities are pursued.
 
-The GitHub remote could not be reached during this work, so remote SHA verification and push remain pending. No deployment was performed.
+No hosted or physical acceptance is claimed. No production database was contacted and no deployment was performed.
