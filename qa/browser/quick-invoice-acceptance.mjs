@@ -130,6 +130,11 @@ try {
   assert.equal(await desktop.page.getByLabel("Paid amount").inputValue(), "100.00");
   assert.equal(await desktop.page.getByLabel("Quantity for line 1").inputValue(), "2");
   await desktop.page.getByText("BDT 346.78", { exact: true }).waitFor();
+  await desktop.page.getByLabel("Item name for line 1").fill("মাছ");
+  await desktop.page.getByRole("button", { name: "Generate branded A6 PDF" }).click();
+  await desktop.page.getByRole("alert").filter({ hasText: "Enter an English version for item 1 name" }).waitFor();
+  assert.equal(await desktop.page.getByLabel("Item name for line 1").inputValue(), "মাছ", "PDF refusal preserves the entered text without inventing a translation");
+  await desktop.page.getByLabel("Item name for line 1").fill("Synthetic Tea");
   await desktop.page.getByRole("button", { name: "Generate branded A6 PDF" }).click();
   await desktop.page.getByRole("status").filter({ hasText: "Branded A6 PDF generated" }).waitFor();
   const downloadEvent = desktop.page.waitForEvent("download");
@@ -161,9 +166,10 @@ try {
   assert.equal(backup.data.invoices[0].optional.serviceChargeMinor, 500);
   assert.equal(backup.data.invoices[0].optional.vatRate, "5");
   assert.equal(backup.data.invoices[0].optional.paidMinor, 10000);
+  backup.data.invoices[0].lines[0].name = "মাছ";
 
   const restored = await freshPage({ width: 1280, height: 900 });
-  await restored.page.getByLabel("Restore local backup").setInputFiles(backupPath);
+  await restored.page.getByLabel("Restore local backup").setInputFiles({ name: "synthetic-legacy-bengali-draft.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
   await restored.page.getByRole("status").filter({ hasText: "Backup restored" }).waitFor();
   assert.equal(await restored.page.getByLabel("Shop name").inputValue(), "Synthetic Desktop Shop");
   assert.equal(await restored.page.getByLabel("Google Maps location URL").inputValue(), "https://maps.google.com/?q=Synthetic+QA+Shop");
@@ -177,6 +183,18 @@ try {
   assert.equal(await restored.page.getByText(/1 saved draft/).count(), 1, "invalid restore leaves the existing draft intact");
   await restored.page.getByLabel("Search drafts").fill("Synthetic Customer");
   assert.equal(await restored.page.getByRole("button", { name: "Reopen" }).count(), 1);
+  await restored.page.getByRole("button", { name: "Reopen" }).click();
+  assert.equal(await restored.page.getByLabel("Item name for line 1").inputValue(), "মাছ", "legacy backup restores the original Bengali text unchanged");
+  await restored.page.getByRole("button", { name: "Generate branded A6 PDF" }).click();
+  await restored.page.getByRole("alert").filter({ hasText: "Enter an English version for item 1 name" }).waitFor();
+  assert.equal(await restored.page.getByLabel("Item name for line 1").inputValue(), "মাছ", "PDF refusal leaves the reopened saved value unchanged");
+  await restored.page.locator("details").filter({ hasText: "Backup and restore" }).locator("summary").click();
+  const restoredBackupEvent = restored.page.waitForEvent("download");
+  await restored.page.getByRole("button", { name: "Export local backup" }).click();
+  const restoredBackupDownload = await restoredBackupEvent;
+  const restoredBackupPath = await restoredBackupDownload.path();
+  const preservedBackup = JSON.parse(await fs.readFile(restoredBackupPath, "utf8"));
+  assert.equal(preservedBackup.data.invoices[0].lines[0].name, "মাছ", "export preserves Bengali data when PDF generation was refused");
   await restored.page.getByRole("button", { name: "Duplicate" }).click();
   assert.equal(await restored.page.getByLabel("Customer name (optional)").inputValue(), "Synthetic Customer");
   await restored.page.getByRole("button", { name: "Save draft locally" }).click();

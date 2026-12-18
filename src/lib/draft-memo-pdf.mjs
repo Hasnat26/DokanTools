@@ -1,10 +1,12 @@
 import { jsPDF } from "jspdf";
 import { formatLocalCurrency, isLocalCurrency, parseCurrencyMinor } from "./local-currency.mjs";
 import { DEFAULT_INVOICE_CREDIT_DESTINATION } from "./quick-invoice-branding.mjs";
+import { validateDraftMemoEnglish } from "./invoice-english-text.mjs";
 
 const clean = value => String(value ?? "").trim();
 
 export function createDraftMemoPdf(data) {
+  validateDraftMemoEnglish(data);
   const currency = data.currency || "BDT";
   if (!isLocalCurrency(currency)) throw new Error("UNSUPPORTED_CURRENCY");
   const oldMinor = value => {

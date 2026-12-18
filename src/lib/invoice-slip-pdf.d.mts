@@ -1,7 +1,7 @@
 import type { jsPDF } from "jspdf";
 import type { DraftMemoPdfData } from "./draft-memo-pdf.mjs";
 export type PaperId = "slip80" | "slip58" | "a6";
-export type PaperSpec = { id: PaperId; label: string; bn: string; width: number; height?: number; margin: number };
+export type PaperSpec = { id: PaperId; label: string; width: number; height?: number; margin: number };
 export const PAPER_SIZES: Record<PaperId, PaperSpec>;
 export const PAPER_IDS: PaperId[];
 export const DEFAULT_PAPER: PaperId;

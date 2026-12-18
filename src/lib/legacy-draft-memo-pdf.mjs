@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import { logoPlacement } from "./shop-logo.mjs";
+import { requireInvoiceEnglish } from "./invoice-english-text.mjs";
 
 // Hotel-style, English-only A6 invoice. jsPDF's built-in Helvetica is WinAnsi only: it cannot shape Bangla
 // (Bangla would print as mojibake), so every printed string is validated and non-Latin text is REJECTED,
@@ -154,6 +155,27 @@ function draw(data, fs, paginate = false) {
 }
 
 export function createDraftMemoPdf(data) {
+  requireInvoiceEnglish(data?.shop?.name, "shop name");
+  requireInvoiceEnglish(data?.shop?.address, "shop address");
+  requireInvoiceEnglish(data?.shop?.phone, "shop phone number");
+  if (!String(data?.shop?.address ?? "").trim()) throw new Error("SHOP_ADDRESS_REQUIRED: Enter the written shop address in English.");
+  if (!String(data?.shop?.phone ?? "").trim()) throw new Error("SHOP_PHONE_REQUIRED: Enter the shop mobile number using English digits.");
+  requireInvoiceEnglish(data?.shop?.taxId, "BIN");
+  requireInvoiceEnglish(data?.invoice?.number, "invoice number");
+  requireInvoiceEnglish(data?.invoice?.table, "table / counter reference");
+  requireInvoiceEnglish(data?.invoice?.customer, "customer name");
+  requireInvoiceEnglish(data?.payment?.method, "payment method");
+  requireInvoiceEnglish(data?.payment?.txnId, "payment reference");
+  for (const [key, label] of [["subtotal", "subtotal"], ["discount", "discount"], ["serviceCharge", "service charge"], ["tax", "VAT"], ["grandTotal", "grand total"], ["paid", "paid amount"], ["due", "balance due"], ["taxLabel", "VAT label"], ["serviceChargeLabel", "service charge label"]]) {
+    requireInvoiceEnglish(data?.totals?.[key], label);
+  }
+  for (const [index, line] of (data?.lines || []).entries()) {
+    requireInvoiceEnglish(line?.englishName || line?.name, `item ${index + 1} name`);
+    requireInvoiceEnglish(line?.englishUnit || line?.unit, `item ${index + 1} unit`);
+    requireInvoiceEnglish(line?.quantity, `item ${index + 1} quantity`);
+    requireInvoiceEnglish(line?.unitPrice, `item ${index + 1} rate`);
+    requireInvoiceEnglish(line?.lineTotal, `item ${index + 1} amount`);
+  }
   let lastError;
   const allowContinuation = data?.allowContinuation === true;
   // With continuation enabled we keep a legibility floor of 6.5 pt on the single-slip attempt (shrinking to 5.5 pt

@@ -10,17 +10,17 @@ export const SERVICE_CHARGE_QUICK = ["0", "5", "10"];
 export const VAT_QUICK = ["0", "5", "7.5", "10", "15"];
 export const MAX_SERVICE_RATE = 30;
 
-// bn = label shown to the shopkeeper, en = text printed on the (English-only) PDF.
+// Payment method labels are stored and printed in English.
 export const PAYMENT_METHODS = [
-  { id: "cash", bn: "ক্যাশ (হাতে নগদ)", en: "Cash", cash: true },
-  { id: "bkash", bn: "বিকাশ", en: "bKash", cash: false },
-  { id: "nagad", bn: "নগদ (Nagad)", en: "Nagad", cash: false },
-  { id: "rocket", bn: "রকেট", en: "Rocket", cash: false },
-  { id: "upay", bn: "উপায়", en: "Upay", cash: false },
-  { id: "bangla_qr", bn: "বাংলা কিউআর", en: "Bangla QR", cash: false },
-  { id: "card", bn: "কার্ড (ক্রেডিট/ডেবিট)", en: "Card (Credit/Debit)", cash: false },
-  { id: "bank", bn: "ব্যাংক ট্রান্সফার", en: "Bank Transfer", cash: false },
-  { id: "other", bn: "অন্যান্য", en: "Other", cash: false },
+  { id: "cash", en: "Cash", cash: true },
+  { id: "bkash", en: "bKash", cash: false },
+  { id: "nagad", en: "Nagad", cash: false },
+  { id: "rocket", en: "Rocket", cash: false },
+  { id: "upay", en: "Upay", cash: false },
+  { id: "bangla_qr", en: "Bangla QR", cash: false },
+  { id: "card", en: "Card (Credit/Debit)", cash: false },
+  { id: "bank", en: "Bank Transfer", cash: false },
+  { id: "other", en: "Other", cash: false },
 ];
 export const paymentMethodById = id => PAYMENT_METHODS.find(m => m.id === id) || PAYMENT_METHODS[0];
 
@@ -97,24 +97,22 @@ export function buildInvoicePdfData({ shop, invoiceNumber, issuedAt, customerNam
 }
 
 /**
- * Pre-flight check for the English-only invoice: returns Bangla messages for every field that would otherwise
- * surface as the raw ENGLISH_TEXT_REQUIRED error at PDF time. Empty array = safe to generate.
+ * Pre-flight check for English-only invoice fields. Empty array = safe to generate.
  */
 export function findEnglishProblems({ shop, customerName, lines, txnId, taxId }) {
   const out = [];
-  const bad = v => !isPrintableEnglish(v);
-  if (bad(shop?.name)) out.push({ field: "shop.name", message: "দোকানের নাম ইংরেজিতে লিখুন (ইনভয়েস শুধু ইংরেজিতে ছাপা হয়)।" });
-  if (bad(shop?.address)) out.push({ field: "shop.address", message: "দোকানের ঠিকানা ইংরেজিতে লিখুন।" });
-  if (bad(shop?.phone)) out.push({ field: "shop.phone", message: "দোকানের ফোন নম্বর ইংরেজি অঙ্কে লিখুন (যেমন 01711-000000)।" });
-  if (bad(customerName)) out.push({ field: "customer", message: "গ্রাহকের নাম ইংরেজিতে লিখুন, অথবা ঘরটি খালি রাখুন।" });
-  if (bad(txnId)) out.push({ field: "txn", message: "ট্রান্সঅ্যাকশন/রেফারেন্স আইডি ইংরেজি অক্ষর ও অঙ্কে লিখুন।" });
-  if (bad(taxId)) out.push({ field: "bin", message: "BIN ইংরেজি অঙ্কে লিখুন।" });
-  (lines || []).forEach((l, i) => {
-    const n = i + 1;
-    if (!String(l.englishName ?? "").trim()) out.push({ field: `line.${i}.english`, message: `পণ্য ${n}: ইংরেজি নাম লিখুন (ইনভয়েসে ইংরেজি নাম ছাপা হয়)।` });
-    else if (bad(l.englishName)) out.push({ field: `line.${i}.english`, message: `পণ্য ${n}: ইংরেজি নামে শুধু ইংরেজি অক্ষর ব্যবহার করুন।` });
-    const unit = l.englishUnit || l.unit;
-    if (bad(unit) || !String(unit ?? "").trim()) out.push({ field: `line.${i}.unit`, message: `পণ্য ${n}: ইউনিট ইংরেজিতে লিখুন (যেমন plate, pc, kg)।` });
+  const bad = value => !isPrintableEnglish(value);
+  if (bad(shop?.name)) out.push({ field: "shop.name", message: "Enter the shop name in English." });
+  if (bad(shop?.address)) out.push({ field: "shop.address", message: "Enter the written shop address in English." });
+  if (bad(shop?.phone)) out.push({ field: "shop.phone", message: "Enter the shop phone number using English digits." });
+  if (bad(customerName)) out.push({ field: "customer", message: "Enter the customer name in English, or leave it blank." });
+  if (bad(txnId)) out.push({ field: "txn", message: "Enter the transaction or reference ID using English letters and digits." });
+  if (bad(taxId)) out.push({ field: "bin", message: "Enter the BIN using English letters and digits." });
+  (lines || []).forEach((line, index) => {
+    const item = index + 1;
+    if (!String(line.englishName ?? "").trim() || bad(line.englishName)) out.push({ field: "line." + index + ".english", message: "Item " + item + ": enter an English name for the invoice." });
+    const unit = line.englishUnit || line.unit;
+    if (bad(unit) || !String(unit ?? "").trim()) out.push({ field: "line." + index + ".unit", message: "Item " + item + ": enter the unit in English (for example, plate, pc, or kg)." });
   });
   return out;
 }

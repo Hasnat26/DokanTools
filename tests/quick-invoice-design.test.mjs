@@ -60,9 +60,10 @@ test("Quick Invoice PDF keeps both QR destinations and mandatory brand credit in
   assert.match(output, /maps\.google\.com/);
   assert.ok(pdf.internal.pages[1].join(" ").includes("DRAFT ONLY - NOT AN ISSUED INVOICE"));
   const pageText = pdf.internal.pages[1].join(" ");
+  assert.doesNotMatch(pageText, /[\u0980-\u09FF]/, "generated invoice text contains English characters only");
   assert.ok(pageText.includes("Takeaway") && pageText.includes("POS-1") && pageText.includes("Cash"));
 
-  const minimal = createDraftMemoPdf({ currency: "BDT", shop: { name: "Synthetic Shop" }, lines: [{ name: "Item", quantity: "1", unit: "Piece", unitPriceMinor: 100, lineTotalMinor: 100 }], totals: { subtotalMinor: 100, discountMinor: 0, serviceChargeMinor: 0, vatMinor: 0, vatRate: "", vatInclusive: false, grandTotalMinor: 100, paidMinor: null, dueMinor: null } });
+  const minimal = createDraftMemoPdf({ currency: "BDT", shop: { name: "Synthetic Shop", address: "Synthetic Address", phone: "555-0100" }, lines: [{ name: "Item", quantity: "1", unit: "Piece", unitPriceMinor: 100, lineTotalMinor: 100 }], totals: { subtotalMinor: 100, discountMinor: 0, serviceChargeMinor: 0, vatMinor: 0, vatRate: "", vatInclusive: false, grandTotalMinor: 100, paidMinor: null, dueMinor: null } });
   const minimalText = minimal.internal.pages[1].join(" ");
   assert.ok(!minimalText.includes("Customer:") && !minimalText.includes("Payment Method:"));
   assert.ok(!minimalText.includes("Discount") && !minimalText.includes("Balance due"));

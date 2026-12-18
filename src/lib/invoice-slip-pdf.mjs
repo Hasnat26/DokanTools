@@ -7,6 +7,7 @@
 import { jsPDF } from "jspdf";
 import { english, formatInvoiceDateTime, PRINTABLE, safe, NonEnglishTextError } from "./legacy-draft-memo-pdf.mjs";
 import { logoPlacement } from "./shop-logo.mjs";
+import { requireInvoiceEnglish } from "./invoice-english-text.mjs";
 
 export { NonEnglishTextError };
 export const MIN_SLIP_HEIGHT_MM = 100;
@@ -16,9 +17,9 @@ const SCRATCH_HEIGHT_MM = 4000;
 // margin: printable-area safety margin per side. 80 mm paper prints ~72 mm and 58 mm paper ~48-50 mm on most
 // thermal printers; this is an assumption (printing is UNVERIFIED, see docs/INVOICE-LAYOUT.md).
 export const PAPER_SIZES = {
-  slip80: { id: "slip80", label: "80 mm slip", bn: "৮০ মিমি স্লিপ (ডিফল্ট)", width: 80, margin: 4, sizes: [7.5], nameSize: 11, qr: 22, logoH: 14, noteSize: 6.5, cols: [13, 13, 16] },
-  slip58: { id: "slip58", label: "58 mm slip", bn: "৫৮ মিমি স্লিপ", width: 58, margin: 4, sizes: [7], nameSize: 10, qr: 22, logoH: 14, noteSize: 6.5, cols: null /* stacked */ },
-  a6: { id: "a6", label: "A6 (105 x 148 mm)", bn: "A6 (১০৫ × ১৪৮ মিমি)", width: 105, height: 148, margin: 6, sizes: [7, 6.5, 6, 5.5], nameSize: 12, qr: 15, logoH: 12, noteSize: 6, cols: [14, 17, 19] },
+  slip80: { id: "slip80", label: "80 mm slip", width: 80, margin: 4, sizes: [7.5], nameSize: 11, qr: 22, logoH: 14, noteSize: 6.5, cols: [13, 13, 16] },
+  slip58: { id: "slip58", label: "58 mm slip", width: 58, margin: 4, sizes: [7], nameSize: 10, qr: 22, logoH: 14, noteSize: 6.5, cols: null /* stacked */ },
+  a6: { id: "a6", label: "A6 (105 x 148 mm)", width: 105, height: 148, margin: 6, sizes: [7, 6.5, 6, 5.5], nameSize: 12, qr: 15, logoH: 12, noteSize: 6, cols: [14, 17, 19] },
 };
 export const PAPER_IDS = Object.keys(PAPER_SIZES);
 export const DEFAULT_PAPER = "slip80";
@@ -166,6 +167,30 @@ function layout(doc, data, spec, fs) {
  * throws InvoiceOverflowError (code A6_OVERFLOW) when it cannot fit, and nothing ever adds a second page.
  */
 export function createInvoicePdf(data, { paper = DEFAULT_PAPER } = {}) {
+  const shop = data?.shop || {};
+  const invoice = data?.invoice || {};
+  const payment = data?.payment || {};
+  requireInvoiceEnglish(shop.name, "shop name");
+  requireInvoiceEnglish(shop.address, "shop address");
+  requireInvoiceEnglish(shop.phone, "shop phone number");
+  if (!String(shop.address ?? "").trim()) throw new Error("SHOP_ADDRESS_REQUIRED: Enter the written shop address in English.");
+  if (!String(shop.phone ?? "").trim()) throw new Error("SHOP_PHONE_REQUIRED: Enter the shop mobile number using English digits.");
+  requireInvoiceEnglish(shop.taxId, "BIN");
+  requireInvoiceEnglish(invoice.number, "invoice number");
+  requireInvoiceEnglish(invoice.table, "table / counter reference");
+  requireInvoiceEnglish(invoice.customer, "customer name");
+  requireInvoiceEnglish(payment.method, "payment method");
+  requireInvoiceEnglish(payment.txnId, "payment reference");
+  for (const [key, label] of [["subtotal", "subtotal"], ["discount", "discount"], ["serviceCharge", "service charge"], ["tax", "VAT"], ["grandTotal", "grand total"], ["paid", "paid amount"], ["due", "balance due"], ["taxLabel", "VAT label"], ["serviceChargeLabel", "service charge label"]]) {
+    requireInvoiceEnglish(data?.totals?.[key], label);
+  }
+  for (const [index, line] of (data?.lines || []).entries()) {
+    requireInvoiceEnglish(line?.englishName || line?.name, `item ${index + 1} name`);
+    requireInvoiceEnglish(line?.englishUnit || line?.unit, `item ${index + 1} unit`);
+    requireInvoiceEnglish(line?.quantity, `item ${index + 1} quantity`);
+    requireInvoiceEnglish(line?.unitPrice, `item ${index + 1} rate`);
+    requireInvoiceEnglish(line?.lineTotal, `item ${index + 1} amount`);
+  }
   const id = PAPER_SIZES[paper] ? paper : DEFAULT_PAPER;
   const spec = PAPER_SIZES[id];
   let doc, bodySize = spec.sizes[0];
