@@ -203,7 +203,7 @@ export function createDraftMemoPdf(data) {
     if (amountLines.length) doc.text(amountLines, R, y + 2.5, { align: "right", lineHeightFactor: 1.32 });
     y += rowLines * LINE_H + 0.9;
   }
-  y += 1.2;
+  y += 2.5;
   doc.setFont("helvetica", "bold"); doc.setFontSize(6.3); doc.setTextColor(...green);
   doc.text(thankYouLines, W / 2, y + 2.5, { align: "center", lineHeightFactor: 1.3 });
 
