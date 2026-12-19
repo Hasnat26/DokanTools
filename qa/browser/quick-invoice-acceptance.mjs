@@ -56,7 +56,7 @@ async function openInvoice(page) { await page.getByRole("button", { name: "Gener
 
 async function addProduct(page, name, times = 1) {
   await page.getByLabel("Search catalogue to add").fill(name);
-  const item = page.getByRole("button", { name: new RegExp(name) });
+  const item = page.getByRole("button", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`) });
   await item.click();
   for (let index = 1; index < times; index++) await item.click();
 }
@@ -225,6 +225,45 @@ try {
   assert.equal(await restored.page.getByLabel("Business-specific note").inputValue(), "Synthetic counter sale");
   await restored.context.close();
 
+  // Isolated catalogue quantities: stock is display-only and must not seed invoice quantities.
+  const quantityCase = await freshPage({ width: 1280, height: 900 });
+  const quantityPage = quantityCase.page;
+  await setShop(quantityPage, "BDT", "Quantity"); await saveShop(quantityPage);
+  await createProduct(quantityPage, { name: "Synthetic Pencil", unit: "Piece", price: "2.00", stock: "3" });
+  await createProduct(quantityPage, { name: "Synthetic Pen", unit: "Piece", price: "5.00", stock: "9" });
+  await openInvoice(quantityPage);
+  await addProduct(quantityPage, "Synthetic Pencil");
+  assert.equal(await quantityPage.getByRole("spinbutton", { name: "Quantity for item 1" }).inputValue(), "1", "first selection starts at one despite stock quantity three");
+  await addProduct(quantityPage, "Synthetic Pencil");
+  assert.equal(await quantityPage.getByRole("spinbutton", { name: "Quantity for item 1" }).inputValue(), "2", "second selection increments by one");
+  await quantityPage.getByRole("button", { name: "Increase quantity for item 1" }).click();
+  assert.equal(await quantityPage.getByRole("spinbutton", { name: "Quantity for item 1" }).inputValue(), "3", "plus increments by one");
+  await quantityPage.getByRole("button", { name: "Decrease quantity for item 1" }).click();
+  assert.equal(await quantityPage.getByRole("spinbutton", { name: "Quantity for item 1" }).inputValue(), "2", "minus decrements by one");
+  await addProduct(quantityPage, "Synthetic Pen");
+  assert.equal(await quantityPage.getByRole("spinbutton", { name: "Quantity for item 2" }).inputValue(), "1", "different product starts independently at one");
+  assert.equal(await quantityPage.getByRole("spinbutton", { name: "Quantity for item 1" }).inputValue(), "2", "existing Pencil quantity remains independent");
+  await quantityPage.getByRole("button", { name: "Remove item 1" }).click();
+  await addProduct(quantityPage, "Synthetic Pencil");
+  assert.equal(await quantityPage.getByRole("spinbutton", { name: "Quantity for item 2" }).inputValue(), "1", "removed product starts at one when re-added");
+  const quantityLines = quantityPage.getByTestId("quick-invoice-line");
+  assert.match(await quantityLines.nth(0).innerText(), /BDT 5\.00 each · BDT 5\.00/, "Pen line total is quantity one times its rate");
+  assert.match(await quantityLines.nth(1).innerText(), /BDT 2\.00 each · BDT 2\.00/, "re-added Pencil line total is quantity one times its rate");
+  await quantityPage.getByText("Net total", { exact: true }).locator("..").getByText("BDT 7.00", { exact: true }).waitFor();
+  await quantityPage.getByRole("button", { name: "Save Draft" }).click();
+  await quantityPage.getByRole("status").filter({ hasText: "No stock changed" }).waitFor();
+  await quantityPage.getByRole("button", { name: "Backup" }).click();
+  const quantityBackupEvent = quantityPage.waitForEvent("download");
+  await quantityPage.getByRole("button", { name: "Export local backup" }).click();
+  const quantityBackupPath = await (await quantityBackupEvent).path();
+  const quantityBackup = JSON.parse(await fs.readFile(quantityBackupPath, "utf8"));
+  const pencilRecord = quantityBackup.data.products.find(product => product.name === "Synthetic Pencil");
+  const penRecord = quantityBackup.data.products.find(product => product.name === "Synthetic Pen");
+  assert.equal(pencilRecord.stock_quantity, "3", "draft actions do not deduct Pencil stock");
+  assert.equal(penRecord.stock_quantity, "9", "draft actions do not deduct Pen stock");
+  assert.equal(quantityBackup.data.stockMovements.length, 0, "draft actions create no stock movements");
+  await quantityCase.context.close();
+
   await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 10000 });
   await desktop.context.setOffline(true);
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -243,5 +282,5 @@ try {
   await mobile.page.screenshot({ path: path.join(artifacts, `quick-invoice-${artifactLabel}-mobile.png`), fullPage: true });
   await mobile.context.close();
   assert.deepEqual(pageErrors, [], "browser pages report no uncaught errors");
-  console.log(JSON.stringify({ status: "PASS", baseURL, cases: ["two-stage setup and catalogue navigation", "shop profile persistence and logo lifecycle", "validated Maps URL and location QR", "50 product catalogue search, edit and stable IDs", "strict catalogue-only billing and five-product checkout", "quantity increment and draft retention across catalogue visit", "optional charges and due calculation", "PDF download", "backup compatibility and no stock mutation", "WhatsApp manual fallback", "mobile layout", "BDT, INR, USD, EUR"], artifacts }, null, 2));
+  console.log(JSON.stringify({ status: "PASS", baseURL, cases: ["two-stage setup and catalogue navigation", "shop profile persistence and logo lifecycle", "validated Maps URL and location QR", "50 product catalogue search, edit and stable IDs", "strict catalogue-only billing and five-product checkout", "first-click, repeated selection, plus/minus, independent and re-added quantities, line and invoice totals, stock preservation", "quantity increment and draft retention across catalogue visit", "optional charges and due calculation", "PDF download", "backup compatibility and no stock mutation", "WhatsApp manual fallback", "mobile layout", "BDT, INR, USD, EUR"], artifacts }, null, 2));
 } finally { await browser.close(); }

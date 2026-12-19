@@ -39,7 +39,7 @@ export default function QuickInvoicePage() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [optional, setOptional] = useState<OptionalFields>(EMPTY_OPTIONAL);
   const [lines, setLines] = useState<InvoiceLine[]>([]);
-  const [nextLineKey, setNextLineKey] = useState(2);
+  const nextLineKey = useRef(1);
   const [draftId, setDraftId] = useState("");
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [catalogName, setCatalogName] = useState("");
@@ -193,14 +193,15 @@ export default function QuickInvoicePage() {
   }
 
   function addCatalogProduct(product: Product) {
-    const existing = lines.find(line => line.catalogId === product.id);
-    if (existing) updateLine(existing.rowKey, { quantity: String(Number(((Number(existing.quantity) || 0) + 1).toFixed(3))) });
-    else {
-      const rowKey = nextLineKey;
-      setLines(current => [...current, { rowKey, catalogId: product.id, name: product.name, description: product.description || "", unit: product.unit, quantity: "1", unitPrice: product.unitPrice }]);
-      setNextLineKey(value => value + 1);
-      clearPdf();
-    }
+    const rowKey = nextLineKey.current++;
+    setLines(current => {
+      const existing = current.find(line => line.catalogId === product.id);
+      if (existing) return current.map(line => line.catalogId === product.id
+        ? { ...line, quantity: String(Number(((Number(line.quantity) || 0) + 1).toFixed(3))) }
+        : line);
+      return [...current, { rowKey, catalogId: product.id, name: product.name, description: product.description || "", unit: product.unit, quantity: "1", unitPrice: product.unitPrice }];
+    });
+    clearPdf();
     setStatus(`${product.name} added to the current invoice.`);
   }
 
@@ -233,7 +234,7 @@ export default function QuickInvoicePage() {
 
   function resetInvoice() {
     setDraftId(""); setCustomerName(""); setCustomerPhone(""); setOptional(EMPTY_OPTIONAL);
-    setLines([]); setNextLineKey(1); clearPdf(); setError(""); setStatus("New invoice ready. Select products from the catalogue.");
+    setLines([]); nextLineKey.current = 1; clearPdf(); setError(""); setStatus("New invoice ready. Select products from the catalogue.");
   }
 
   function draftLines() {
@@ -293,7 +294,7 @@ export default function QuickInvoicePage() {
       rowKey: index + 1, catalogId: line.catalogProductId || line.productId || "",
       name: line.name, description: line.description || "", unit: line.unit, quantity: line.quantity, unitPrice: line.unitPrice,
     })));
-    setNextLineKey(draft.lines.length + 1); clearPdf(); setStatus("Saved draft loaded. Check the details before continuing."); setError("");
+    nextLineKey.current = draft.lines.length + 1; clearPdf(); setStatus("Saved draft loaded. Check the details before continuing."); setError("");
   }
 
   function duplicateDraft(draft: SavedDraft) {
@@ -310,7 +311,7 @@ export default function QuickInvoicePage() {
     try {
       await localFirstStore.deleteInvoice(draft.id, workspace.id);
       if (draftId === draft.id) {
-        setDraftId(""); setCustomerName(""); setCustomerPhone(""); setLines([]); setNextLineKey(1); clearPdf();
+        setDraftId(""); setCustomerName(""); setCustomerPhone(""); setLines([]); nextLineKey.current = 1; clearPdf();
       }
       await reload(workspace);
       setStatus("Draft deleted. No stock or issued invoice was changed.");
