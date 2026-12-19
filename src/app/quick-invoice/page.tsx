@@ -14,14 +14,11 @@ import { sharePdfFile } from "@/lib/pdf-sharing.mjs";
 import { DEFAULT_INVOICE_CREDIT_DESTINATION, getInvoiceCreditDestination } from "@/lib/quick-invoice-branding.mjs";
 
 type Workspace = { id: string; name: string; address?: string; phone?: string; bin?: string; footer_message?: string; currency?: string; logo_data_url?: string; map_url?: string; created_at: string; updated_at: string };
-type Product = { id: string; workspace_id: string; name: string; unit: string; unitPrice: string; stock_tracking?: boolean; updated_at?: string };
-type InvoiceLine = { rowKey: number; catalogId: string; linkToStock: boolean; name: string; unit: string; quantity: string; unitPrice: string };
+type Product = { id: string; workspace_id: string; name: string; description?: string; unit: string; unitPrice: string; stock_tracking?: boolean; stock_quantity?: string; archived?: boolean; updated_at?: string };
+type InvoiceLine = { rowKey: number; catalogId: string; name: string; description?: string; unit: string; quantity: string; unitPrice: string };
 type OptionalFields = { orderType: string; counterReference: string; referenceNumber: string; businessNote: string; discount: string; serviceCharge: string; vatRate: string; vatInclusive: boolean; paymentMethod: string; paid: string; discountMinor?: number; serviceChargeMinor?: number; paidMinor?: number | null };
-type SavedDraft = { id: string; currency?: string; optional?: OptionalFields; shop: { name: string; bin?: string; footer_message?: string }; customer: { name: string; phone: string }; lines: Array<{ name: string; quantity: string; unit: string; unitPrice: string; productId?: string; catalogUnitPrice?: string; overrideReason?: string }>; total_minor: number; updated_at: string };
+type SavedDraft = { id: string; currency?: string; optional?: OptionalFields; shop: { name: string; bin?: string; footer_message?: string }; customer: { name: string; phone: string }; lines: Array<{ name: string; description?: string; quantity: string; unit: string; unitPrice: string; productId?: string; catalogProductId?: string; catalogUnitPrice?: string; overrideReason?: string }>; total_minor: number; updated_at: string };
 const EMPTY_OPTIONAL: OptionalFields = { orderType: "", counterReference: "", referenceNumber: "", businessNote: "", discount: "", serviceCharge: "", vatRate: "", vatInclusive: false, paymentMethod: "", paid: "" };
-
-const NEW_LINE = { catalogId: "", linkToStock: false, name: "", unit: "Piece", quantity: "1", unitPrice: "" };
-const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
 export default function QuickInvoicePage() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -41,15 +38,20 @@ export default function QuickInvoicePage() {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [optional, setOptional] = useState<OptionalFields>(EMPTY_OPTIONAL);
-  const [lines, setLines] = useState<InvoiceLine[]>([{ ...NEW_LINE, rowKey: 1 }]);
+  const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [nextLineKey, setNextLineKey] = useState(2);
   const [draftId, setDraftId] = useState("");
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [catalogName, setCatalogName] = useState("");
+  const [catalogDescription, setCatalogDescription] = useState("");
   const [catalogUnit, setCatalogUnit] = useState("Piece");
   const [catalogPrice, setCatalogPrice] = useState("");
+  const [catalogStockQuantity, setCatalogStockQuantity] = useState("");
+  const [catalogEditId, setCatalogEditId] = useState("");
   const [catalogTracksStock, setCatalogTracksStock] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState("");
+  const [screen, setScreen] = useState("invoice");
+  const [profileEditing, setProfileEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [status, setStatus] = useState("");
@@ -59,6 +61,7 @@ export default function QuickInvoicePage() {
 
   const fractionDigits = currencyFractionDigits(currency) || 2;
   const shopProfileValid = validateQuickInvoiceProfile({ name: shopName, address: shopAddress, phone: shopPhone }).valid;
+  const activeProducts = useMemo(() => products.filter(product => !product.archived), [products]);
   const moneyStep = fractionDigits === 0 ? "1" : `0.${"0".repeat(Math.max(0, fractionDigits - 1))}1`;
   const formatMoney = (minor: number) => formatLocalCurrency(minor, currency);
   const calculation = useMemo(() => calculateLocalInvoice(lines.map(({ name, quantity, unitPrice }) => ({ name, quantity, unitPrice })), currency), [lines, currency]);
@@ -78,8 +81,8 @@ export default function QuickInvoicePage() {
   }, [drafts, draftSearch]);
   const quickAddProducts = useMemo(() => {
     const query = catalogSearch.trim().toLocaleLowerCase();
-    return products.filter(product => !query || `${product.name} ${product.unit}`.toLocaleLowerCase().includes(query)).slice(0, 8);
-  }, [products, catalogSearch]);
+    return activeProducts.filter(product => !query || `${product.name} ${product.description || ""} ${product.unit}`.toLocaleLowerCase().includes(query)).slice(0, 50);
+  }, [activeProducts, catalogSearch]);
 
   const reload = useCallback(async (ws: Workspace) => {
     const [items, saved] = await Promise.all([localFirstStore.listProducts(ws.id), localFirstStore.listInvoices(ws.id)]);
@@ -103,6 +106,9 @@ export default function QuickInvoicePage() {
         setShopFooterMessage(ws.footer_message || "");
         setLogoDataUrl(ws.logo_data_url || "");
         setMapUrl(ws.map_url || "");
+        const profileValid = validateQuickInvoiceProfile({ name: ws.name, address: ws.address, phone: ws.phone }).valid;
+        setScreen(profileValid ? "invoice" : "setup");
+        setProfileEditing(!profileValid);
         if (!ws.logo_data_url) {
           const response = await fetch("/invoice-assets/DokanTools-Icon.png");
           const logoBlob = await response.blob();
@@ -149,6 +155,16 @@ export default function QuickInvoicePage() {
     setStatus("Logo ready. Save the shop profile to keep it in this browser.");
   }
 
+  async function restoreDefaultLogo() {
+    if (fileRef.current) fileRef.current.value = "";
+    try {
+      const response = await fetch("/invoice-assets/DokanTools-Icon.png");
+      if (!response.ok) throw new Error("DEFAULT_LOGO_UNAVAILABLE");
+      const reader = new FileReader(); reader.onload = () => { setLogoDataUrl(String(reader.result || "")); clearPdf(); };
+      reader.readAsDataURL(await response.blob());
+    } catch { setProfileError("The DokanTools default logo could not be loaded. Try again when this device is online."); }
+  }
+
   async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busyRef.current || !workspace) return;
@@ -164,6 +180,8 @@ export default function QuickInvoicePage() {
       setWorkspace(saved);
       setMapUrl(validMap || "");
       await reload(saved);
+      setProfileEditing(false);
+      setScreen("invoice");
       setStatus("Shop profile saved in this browser.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The shop profile could not be saved."); setStatus(""); }
     finally { busyRef.current = false; setBusy(false); }
@@ -174,27 +192,48 @@ export default function QuickInvoicePage() {
     clearPdf();
   }
 
-  function selectCatalogItem(rowKey: number, productId: string) {
-    const product = products.find(item => item.id === productId);
-    updateLine(rowKey, product ? {
-      catalogId: product.id, linkToStock: false, name: product.name, unit: product.unit,
-      unitPrice: product.unitPrice,
-    } : { ...NEW_LINE });
+  function addCatalogProduct(product: Product) {
+    const existing = lines.find(line => line.catalogId === product.id);
+    if (existing) updateLine(existing.rowKey, { quantity: String(Number(((Number(existing.quantity) || 0) + 1).toFixed(3))) });
+    else {
+      const rowKey = nextLineKey;
+      setLines(current => [...current, { rowKey, catalogId: product.id, name: product.name, description: product.description || "", unit: product.unit, quantity: "1", unitPrice: product.unitPrice }]);
+      setNextLineKey(value => value + 1);
+      clearPdf();
+    }
+    setStatus(`${product.name} added to the current invoice.`);
+  }
+
+  function editCatalogProduct(product: Product) {
+    setCatalogEditId(product.id); setCatalogName(product.name); setCatalogDescription(product.description || "");
+    setCatalogUnit(product.unit); setCatalogPrice(product.unitPrice); setCatalogStockQuantity(product.stock_quantity || "");
+    setCatalogTracksStock(product.stock_tracking !== false); document.getElementById("catalog-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  async function archiveCatalogProduct(product: Product) {
+    if (!workspace || !window.confirm(`Archive ${product.name}? Existing invoice snapshots will remain unchanged.`)) return;
+    try { await localFirstStore.saveProduct({ ...product, archived: true }, workspace.id); await reload(workspace); setStatus(`${product.name} archived. Existing drafts remain unchanged.`); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "The product could not be archived."); }
   }
 
   async function saveCatalogItem(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busyRef.current || !workspace) return;
     const price = validateLocalUnitPrice(catalogPrice, currency);
-    if (!catalogName.trim() || !catalogUnit.trim() || !price.valid) { setError("Enter an item name, unit, and positive selling price."); return; }
+    if (!catalogName.trim() || !catalogUnit.trim() || !price.valid || (catalogStockQuantity.trim() && (!/^(?:0|[1-9]\d*)(?:\.\d{1,3})?$/.test(catalogStockQuantity) || Number(catalogStockQuantity) < 0))) { setError("Enter a product name, unit, positive selling price, and a valid optional stock quantity."); return; }
     busyRef.current = true; setBusy(true); setError(""); setStatus("Saving catalogue item…");
     try {
-      await localFirstStore.saveProduct({ id: crypto.randomUUID(), workspace_id: workspace.id, name: catalogName.trim(), unit: catalogUnit.trim(), unitPrice: catalogPrice.trim(), currency, stock_tracking: catalogTracksStock }, workspace.id);
-      setCatalogName(""); setCatalogPrice(""); setCatalogUnit("Piece"); setCatalogTracksStock(false);
+      await localFirstStore.saveProduct({ id: catalogEditId || crypto.randomUUID(), workspace_id: workspace.id, name: catalogName.trim(), description: catalogDescription.trim(), unit: catalogUnit.trim(), unitPrice: catalogPrice.trim(), ...(catalogStockQuantity.trim() ? { stock_quantity: catalogStockQuantity.trim() } : {}), currency, stock_tracking: catalogTracksStock, archived: false }, workspace.id);
+      setCatalogEditId(""); setCatalogName(""); setCatalogDescription(""); setCatalogPrice(""); setCatalogUnit("Piece"); setCatalogStockQuantity(""); setCatalogTracksStock(false);
       await reload(workspace);
       setError(""); setStatus(catalogTracksStock ? "Catalogue item saved. Stock tracking is enabled; record opening stock separately." : "Catalogue item saved without stock tracking. No stock movement was created.");
     } catch (cause) { setStatus(""); setError(cause instanceof Error ? cause.message : "The catalogue item could not be saved."); }
     finally { busyRef.current = false; setBusy(false); }
+  }
+
+  function resetInvoice() {
+    setDraftId(""); setCustomerName(""); setCustomerPhone(""); setOptional(EMPTY_OPTIONAL);
+    setLines([]); setNextLineKey(1); clearPdf(); setError(""); setStatus("New invoice ready. Select products from the catalogue.");
   }
 
   function draftLines() {
@@ -204,12 +243,9 @@ export default function QuickInvoicePage() {
       const catalogPrice = product?.unitPrice || "";
       const changed = Boolean(product && price.valid && validateLocalUnitPrice(catalogPrice, currency).minor !== price.minor);
       return {
-        name: line.name, quantity: line.quantity, unit: line.unit, unitPrice: line.unitPrice,
-        ...(line.linkToStock && product?.stock_tracking !== false ? {
-          productId: product?.id,
-          catalogUnitPrice: catalogPrice,
-          ...(changed ? { overrideReason: "Price adjusted for this quick invoice draft" } : {}),
-        } : {}),
+        name: line.name, description: line.description || "", catalogProductId: line.catalogId || "", quantity: line.quantity, unit: line.unit, unitPrice: line.unitPrice,
+        ...(product ? { catalogUnitPrice: catalogPrice } : {}),
+        ...(changed ? { overrideReason: "Price adjusted for this quick invoice draft" } : {}),
       };
     });
   }
@@ -217,6 +253,7 @@ export default function QuickInvoicePage() {
   function makeDraft(id = draftId) {
     if (!workspace) throw new Error("WORKSPACE_ID_REQUIRED");
     if (!shopProfileValid) throw new Error("Enter the shop name, written address, and mobile number in Shop profile before creating an invoice.");
+    if (!id && lines.some(line => !line.catalogId)) throw new Error("Select products from the catalogue before creating a new invoice.");
     const invoice = createLocalInvoiceDraft({
       workspaceId: workspace.id, id: id || crypto.randomUUID(), currency,
       shop: { name: shopName.trim(), address: shopAddress.trim(), phone: shopPhone.trim(), bin: shopBin.trim(), footerMessage: shopFooterMessage.trim(), logoDataUrl, mapUrl: validateGoogleMapsUrl(mapUrl) || "" },
@@ -253,8 +290,8 @@ export default function QuickInvoicePage() {
     const savedOptional: OptionalFields = draft.optional || EMPTY_OPTIONAL;
     setOptional({ ...EMPTY_OPTIONAL, ...savedOptional, discount: savedOptional.discount || "", serviceCharge: savedOptional.serviceCharge || "", paid: savedOptional.paid || "" });
     setLines(draft.lines.map((line, index) => ({
-      rowKey: index + 1, catalogId: line.productId || "", linkToStock: Boolean(line.productId),
-      name: line.name, unit: line.unit, quantity: line.quantity, unitPrice: line.unitPrice,
+      rowKey: index + 1, catalogId: line.catalogProductId || line.productId || "",
+      name: line.name, description: line.description || "", unit: line.unit, quantity: line.quantity, unitPrice: line.unitPrice,
     })));
     setNextLineKey(draft.lines.length + 1); clearPdf(); setStatus("Saved draft loaded. Check the details before continuing."); setError("");
   }
@@ -273,7 +310,7 @@ export default function QuickInvoicePage() {
     try {
       await localFirstStore.deleteInvoice(draft.id, workspace.id);
       if (draftId === draft.id) {
-        setDraftId(""); setCustomerName(""); setCustomerPhone(""); setLines([{ ...NEW_LINE, rowKey: 1 }]); setNextLineKey(2); clearPdf();
+        setDraftId(""); setCustomerName(""); setCustomerPhone(""); setLines([]); setNextLineKey(1); clearPdf();
       }
       await reload(workspace);
       setStatus("Draft deleted. No stock or issued invoice was changed.");
@@ -291,7 +328,7 @@ export default function QuickInvoicePage() {
     busyRef.current = true; setBusy(true); setError(""); setStatus("Generating branded A6 PDF…");
     await new Promise(resolve => window.setTimeout(resolve, 0));
     try {
-      const snapshot = makeDraft() as unknown as { id: string; created_at: string; shop: { name: string; address: string; phone: string; bin?: string; footer_message?: string; logo_data_url?: string; map_url?: string }; customer: { name: string; phone: string }; optional: OptionalFields; lines: Array<{ name: string; quantity: string; unit: string; unitPrice: string }>; total_minor: number };
+      const snapshot = makeDraft() as unknown as { id: string; created_at: string; shop: { name: string; address: string; phone: string; bin?: string; footer_message?: string; logo_data_url?: string; map_url?: string }; customer: { name: string; phone: string }; optional: OptionalFields; lines: Array<{ name: string; description?: string; quantity: string; unit: string; unitPrice: string }>; total_minor: number };
       const validMap = validateGoogleMapsUrl(mapUrl);
       const creditDestination = getInvoiceCreditDestination(process.env.NEXT_PUBLIC_DOKANTOOLS_CREDIT_URL || DEFAULT_INVOICE_CREDIT_DESTINATION);
       const [shopQrDataUrl, creditQrDataUrl, creditLogoBlob] = await Promise.all([
@@ -310,7 +347,7 @@ export default function QuickInvoicePage() {
         customer: snapshot.customer,
         optional: snapshot.optional,
         lines: snapshot.lines.map((line, index) => ({
-          name: line.name, quantity: line.quantity, unit: line.unit,
+          name: line.name, description: line.description || "", quantity: line.quantity, unit: line.unit,
           unitPriceMinor: validateLocalUnitPrice(line.unitPrice, currency).minor as number,
           lineTotalMinor: calculation.lineTotalsMinor[index],
         })),
@@ -378,92 +415,54 @@ export default function QuickInvoicePage() {
 
   if (!workspace) return <main className="container-page py-10"><p>Opening Quick Invoice…</p>{error && <p role="alert">{error}</p>}</main>;
 
-  return <main className="container-page max-w-5xl py-6 sm:py-10">
-    <div className="flex flex-wrap items-center justify-between gap-3"><Link href="/" className="text-sm font-semibold text-brand-700">← DokanTools</Link><Link href="/local-invoice/" className="text-sm font-semibold text-slate-600 underline">Advanced inventory and profit tools</Link></div>
-    <header className="mt-5 rounded-2xl bg-gradient-to-br from-emerald-950 via-emerald-800 to-teal-600 p-6 text-white shadow-lg sm:p-9">
-      <p className="text-sm font-semibold uppercase tracking-[0.18em] text-emerald-100">Simple · local · ready to share</p>
-      <h1 className="mt-2 text-3xl font-extrabold sm:text-4xl">Quick Invoice</h1>
-      <p className="mt-2 max-w-2xl text-emerald-50">Create a clear, shop-branded A6 PDF in a few steps. Your drafts stay in this browser; creating a draft never changes stock.</p>
-      <div className="mt-4 inline-flex rounded-full bg-amber-300 px-3 py-1 text-sm font-bold text-amber-950">DRAFT ONLY · INVOICE ISSUANCE OFF</div>
-    </header>
+  return <main className="container-page max-w-6xl py-5 sm:py-8">
+    <div className="flex items-center justify-between"><Link href="/" className="text-sm font-semibold text-brand-700">← DokanTools</Link><span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">DRAFT ONLY · ISSUANCE OFF</span></div>
+    <header className="mt-4 rounded-2xl bg-gradient-to-br from-emerald-950 via-emerald-800 to-teal-600 p-5 text-white shadow-lg sm:p-7"><h1 className="text-3xl font-extrabold">Quick Invoice</h1><p className="mt-1 text-emerald-50">Prepare your shop and catalogue once. Build the next customer bill from saved products.</p></header>
+    <nav aria-label="Quick Invoice stages" className="mt-3 rounded-xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur"><div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{[["setup","Shop Setup"],["catalogue","Product Catalogue"],["invoice","Generate Invoice"],["drafts","Draft History"],["backup","Backup"]].map(([id,label])=><button key={id} type="button" aria-current={screen===id?"page":undefined} className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${screen===id?"bg-emerald-800 text-white":"text-slate-700 hover:bg-emerald-50"}`} onClick={()=>setScreen(id)}>{label}</button>)}</div></nav>
+    <div className="mt-3 min-h-6" aria-live="polite">{status&&<p role="status" className="text-sm font-medium text-emerald-800">{status}</p>}</div>
+    {error&&<p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
-    <nav aria-label="Quick Invoice steps" className="mt-4 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
-      <ol className="grid grid-cols-2 gap-1 sm:grid-cols-4 lg:grid-cols-7">
-        {[['shop-profile', 'Shop profile'], ['customer-details', 'Customer (optional)'], ['items', 'Add items'], ['review-total', 'Review total'], ['draft-actions', 'Save draft'], ['generate-pdf', 'Generate PDF'], ['download-share', 'Download or share']].map(([id, label], index) => <li key={id}><a className="flex min-h-11 items-center gap-2 rounded-xl px-2 text-xs font-semibold text-slate-700 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 sm:text-sm" href={`#${id}`}><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-900">{index + 1}</span><span>{label}</span></a></li>)}
-      </ol>
-    </nav>
+    {screen==="setup"&&<section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+      <h2 className="text-xl font-bold">Shop Setup</h2><p className="muted mt-1 text-sm">Save your shop identity once. It will be reused on invoices created in this browser.</p>
+      {shopProfileValid&&!profileEditing?<div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-emerald-50 p-4"><div className="flex items-center gap-3">{logoDataUrl&&<Image data-testid="quick-logo-preview" src={logoDataUrl} alt="Shop logo" width={96} height={64} unoptimized className="h-14 w-20 rounded-lg bg-white object-contain p-1"/>}<div><h3 className="font-bold">{shopName}</h3><p className="text-sm">{shopAddress}</p><p className="text-sm">Mobile: {shopPhone}{shopBin?` · BIN ${shopBin}`:""}</p><p className="text-xs font-semibold text-emerald-800">Currency: {currency}</p></div></div><button className="btn-secondary min-h-11" type="button" onClick={()=>setProfileEditing(true)}>Edit Shop Profile</button></div>:<form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={event=>void saveProfile(event)}>
+        <label className="text-sm font-medium sm:col-span-2">Shop name<input className="field mt-1" aria-label="Shop name" required value={shopName} onChange={event=>{setShopName(event.target.value);clearPdf();}} disabled={busy}/></label>
+        <label className="text-sm font-medium sm:col-span-2">Readable shop address<input className="field mt-1" aria-label="Shop address or location" required value={shopAddress} onChange={event=>{setShopAddress(event.target.value);clearPdf();}} disabled={busy}/></label>
+        <label className="text-sm font-medium">Shop mobile number<input className="field mt-1" aria-label="Shop phone" type="tel" required value={shopPhone} onChange={event=>{setShopPhone(event.target.value);clearPdf();}} disabled={busy}/></label>
+        <label className="text-sm font-medium">Currency<select className="field mt-1" aria-label="Workspace currency" value={currency} onChange={event=>setCurrency(event.target.value)} disabled={busy||currencyLocked}>{LOCAL_CURRENCIES.map(code=><option key={code}>{code}</option>)}</select>{currencyLocked&&<span className="mt-1 block text-xs text-amber-800">Currency is locked because this workspace contains financial records.</span>}</label>
+        <label className="text-sm font-medium">BIN (optional)<input className="field mt-1" aria-label="Shop BIN (optional)" value={shopBin} onChange={event=>setShopBin(event.target.value)} disabled={busy}/></label>
+        <label className="text-sm font-medium">Custom receipt footer (optional)<input className="field mt-1" aria-label="Shop footer message (optional)" maxLength={120} placeholder="Thank you for your business!" value={shopFooterMessage} onChange={event=>setShopFooterMessage(event.target.value)} disabled={busy}/></label>
+        <div className="sm:col-span-2"><label className="text-sm font-medium" htmlFor="quick-shop-logo">Shop logo</label><p className="muted mt-1 text-xs">DokanTools logo is used by default. Upload or replace it with a custom logo, or return to the default.</p><input ref={fileRef} id="quick-shop-logo" className="field mt-2" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Shop logo (PNG, JPEG, or WebP)" onChange={event=>void uploadLogo(event.currentTarget.files?.[0])} disabled={busy}/><div className="mt-2 flex flex-wrap gap-2"><button className="btn-secondary min-h-11" type="button" onClick={()=>void restoreDefaultLogo()}>Return to default logo</button></div>{logoDataUrl&&<Image data-testid="quick-logo-preview" src={logoDataUrl} alt="Shop logo preview" width={128} height={64} unoptimized className="mt-2 h-16 w-32 rounded border bg-white object-contain p-2"/>}{profileError&&<p role="alert" className="mt-2 text-sm text-red-700">{profileError}</p>}</div>
+        <label className="text-sm font-medium sm:col-span-2">Google Maps URL (optional)<input className="field mt-1" aria-label="Google Maps location URL" type="url" inputMode="url" placeholder="https://maps.google.com/" value={mapUrl} onChange={event=>setMapUrl(event.target.value)} disabled={busy}/><span className="muted mt-1 block text-xs">Address above remains the readable shop location. A QR is generated only from a valid Maps URL.</span></label>
+        {mapQr&&<div className="flex items-center gap-3 sm:col-span-2"><Image data-testid="location-qr" src={mapQr} alt="QR code for shop location" width={88} height={88} unoptimized/><a className="break-all text-sm text-blue-700 underline" href={validateGoogleMapsUrl(mapUrl)||undefined} target="_blank" rel="noreferrer">Open the saved location</a></div>}
+        <button className="btn-primary min-h-11 sm:col-span-2 sm:w-fit" type="submit" disabled={busy}>{busy?"Saving…":"Save Shop Profile"}</button>
+      </form>}
+    </section>}
 
-    <div className="mt-4 min-h-6" aria-live="polite" aria-atomic="true">{status && <p role="status" className="text-sm font-medium text-emerald-800">{status}</p>}</div>
-    {error && <p role="alert" aria-live="assertive" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    {screen==="catalogue"&&<section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">Product Catalogue</h2><p className="muted mt-1 text-sm">Prepare saved products before customers arrive. Quick Invoice only selects products from this catalogue.</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold">{activeProducts.length} active products</span></div>
+      <form id="catalog-form" className="mt-4 grid scroll-mt-24 gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2" onSubmit={event=>void saveCatalogItem(event)}><h3 className="font-semibold sm:col-span-2">{catalogEditId?"Edit product":"Add product"}</h3><label className="text-sm">Product name<input className="field mt-1 min-h-11" aria-label="New catalogue item name" required value={catalogName} onChange={event=>setCatalogName(event.target.value)}/></label><label className="text-sm">Unit of measure<input className="field mt-1 min-h-11" aria-label="New catalogue item unit" list="quick-invoice-units" required placeholder="Piece, Kg, Service…" value={catalogUnit} onChange={event=>setCatalogUnit(event.target.value)}/></label><label className="text-sm sm:col-span-2">Description (optional)<textarea className="field mt-1" aria-label="Product description" rows={2} maxLength={180} value={catalogDescription} onChange={event=>setCatalogDescription(event.target.value)}/></label><label className="text-sm">Selling price ({currency})<input className="field mt-1 min-h-11" aria-label="New catalogue item price" type="number" min={moneyStep} step={moneyStep} required value={catalogPrice} onChange={event=>setCatalogPrice(event.target.value)}/></label><label className="text-sm">Stock quantity (optional)<input className="field mt-1 min-h-11" aria-label="Stock quantity (optional)" type="number" min="0" step="0.001" value={catalogStockQuantity} onChange={event=>setCatalogStockQuantity(event.target.value)}/><span className="muted mt-1 block text-xs">Display only in Quick Invoice. Drafts and PDFs never deduct stock.</span></label><label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" aria-label="Track stock for this item" checked={catalogTracksStock} onChange={event=>setCatalogTracksStock(event.target.checked)}/>Link to existing inventory tracking</label><div className="flex flex-wrap gap-2 sm:col-span-2"><button className="btn-primary min-h-11" type="submit">{catalogEditId?"Save product":"Create product"}</button>{catalogEditId&&<button className="btn-secondary min-h-11" type="button" onClick={()=>{setCatalogEditId("");setCatalogName("");setCatalogDescription("");setCatalogUnit("Piece");setCatalogPrice("");setCatalogStockQuantity("");}}>Cancel edit</button>}</div></form>
+      <label className="mt-4 block text-sm font-semibold">Search products<input className="field mt-1 min-h-11" aria-label="Search catalogue products" type="search" placeholder="Search by name, description or unit" value={catalogSearch} onChange={event=>setCatalogSearch(event.target.value)}/></label>
+      <div className="mt-3 space-y-2">{activeProducts.filter(product=>`${product.name} ${product.description||""} ${product.unit}`.toLocaleLowerCase().includes(catalogSearch.trim().toLocaleLowerCase())).map(product=><article key={product.id} data-testid="catalog-product" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"><div className="min-w-0"><h3 className="font-semibold">{product.name}</h3>{product.description&&<p className="text-sm text-slate-600">{product.description}</p>}<p className="text-sm">{product.unit} · {formatLocalCurrency(parseCurrencyMinor(product.unitPrice,currency)||0,currency)}{product.stock_quantity!==undefined&&` · Stock ${product.stock_quantity}`}</p><p className="font-mono text-xs text-slate-500">ID {product.id}</p></div><div className="flex flex-wrap gap-2"><button className="btn-secondary min-h-11" type="button" onClick={()=>editCatalogProduct(product)}>Edit</button><button className="btn-secondary min-h-11" type="button" onClick={()=>void archiveCatalogProduct(product)}>Archive</button></div></article>)}{activeProducts.length===0&&<p className="rounded-xl bg-amber-50 p-4 text-sm">Your catalogue is empty. Create at least one product before generating an invoice.</p>}</div>
+      <div className="mt-4 rounded-xl border border-dashed p-3"><button className="btn-secondary min-h-11" type="button" disabled aria-disabled="true">Share Shop Catalogue (unavailable)</button><p className="muted mt-1 text-xs">A local IndexedDB catalogue cannot be scanned from another phone. Public hosting is not enabled, so DokanTools will not create a misleading QR or publish your shop data.</p></div>
+    </section>}
 
-    <section id="shop-profile" className="mt-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-      <div><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Shop setup</p><h2 className="mt-1 text-xl font-bold">Shop profile and branding</h2><p className="muted mt-1 text-sm">Set your shop details once. They will appear on new PDFs.</p></div>
-      <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={event => void saveProfile(event)}>
-        <label className="text-sm font-medium sm:col-span-2">Shop name<input className="field mt-1" aria-label="Shop name" required value={shopName} onChange={event => { setShopName(event.target.value); clearPdf(); }} disabled={busy} /></label>
-        <label className="text-sm font-medium sm:col-span-2">Written shop address<input className="field mt-1" aria-label="Shop address or location" required value={shopAddress} onChange={event => { setShopAddress(event.target.value); clearPdf(); }} disabled={busy} /></label>
-        <label className="text-sm font-medium">Mobile number<input className="field mt-1" aria-label="Shop phone" type="tel" required value={shopPhone} onChange={event => { setShopPhone(event.target.value); clearPdf(); }} disabled={busy} /></label>
-        <label className="text-sm font-medium">BIN (optional)<input className="field mt-1" aria-label="Shop BIN (optional)" value={shopBin} onChange={event => { setShopBin(event.target.value); clearPdf(); }} disabled={busy} /></label>
-        <label className="text-sm font-medium sm:col-span-2">Custom receipt footer (optional)<input className="field mt-1" aria-label="Shop footer message (optional)" maxLength={120} placeholder="Thank you for your business!" value={shopFooterMessage} onChange={event => { setShopFooterMessage(event.target.value); clearPdf(); }} disabled={busy} /><span className="muted mt-1 block text-xs">Leave blank to use “Thank you for your business!”</span></label>
-        <label className="text-sm font-medium">Workspace currency<select className="field mt-1" aria-label="Workspace currency" value={currency} onChange={event => setCurrency(event.target.value)} disabled={busy || currencyLocked}>{LOCAL_CURRENCIES.map(code => <option key={code} value={code}>{code}</option>)}</select></label>
-        {currencyLocked && <p className="text-sm text-amber-800 sm:col-span-2">Currency is locked because this workspace already has financial records. Amounts are never converted.</p>}
-        <div className="sm:col-span-2">
-          <label className="text-sm font-medium" htmlFor="quick-shop-logo">Shop logo (PNG, JPEG, or WebP)</label>
-          <p className="muted mt-1 text-xs">The DokanTools icon is the default shop logo. Upload a custom image to replace it, or restore the default below. Maximum stored size is 64 KB.</p>
-          <input ref={fileRef} id="quick-shop-logo" className="field mt-2" type="file" accept="image/png,image/jpeg,image/webp" onChange={event => void uploadLogo(event.currentTarget.files?.[0])} disabled={busy} />
-          <div className="mt-3 flex flex-wrap items-center gap-3">{logoDataUrl ? <Image data-testid="quick-logo-preview" src={logoDataUrl} alt="Shop logo preview" width={128} height={64} unoptimized className="h-16 w-32 rounded-lg border bg-white object-contain p-2" /> : <div className="grid h-16 w-32 place-items-center rounded-lg border bg-slate-50 text-xs text-slate-500">Logo loading</div>}<button className="btn-secondary min-h-11" type="button" onClick={() => { void fetch("/invoice-assets/DokanTools-Icon.png").then(response => response.blob()).then(blob => { const reader = new FileReader(); reader.onload = () => setLogoDataUrl(String(reader.result || "")); reader.readAsDataURL(blob); }); if (fileRef.current) fileRef.current.value = ""; clearPdf(); setStatus("Default DokanTools logo restored. Save the shop profile to keep this change."); }} disabled={busy}>Restore default logo</button></div>
-          {profileError && <p role="alert" className="mt-2 text-sm text-red-700">{profileError}</p>}
-        </div>
-        <label className="text-sm font-medium sm:col-span-2">Google Maps location URL (optional)<input className="field mt-1" aria-label="Google Maps location URL" type="url" inputMode="url" placeholder="https://maps.google.com/" value={mapUrl} onChange={event => { setMapUrl(event.target.value); clearPdf(); }} disabled={busy} /><span className="muted mt-1 block text-xs">Use your real Google Maps share link. The QR code is generated only from this URL.</span></label>
-        {mapQr && <div className="flex flex-wrap items-center gap-4 rounded-xl bg-slate-50 p-3 sm:col-span-2"><Image data-testid="location-qr" src={mapQr} alt="QR code for the provided Google Maps location" width={96} height={96} unoptimized className="h-24 w-24" /><div className="min-w-0"><p className="font-semibold">Location QR preview</p><a className="break-all text-sm text-blue-700 underline" href={validateGoogleMapsUrl(mapUrl) || undefined} target="_blank" rel="noreferrer">Open the provided Maps link</a></div></div>}
-        <button className="btn-primary sm:col-span-2 sm:w-fit" type="submit" disabled={busy}>{busy ? "Saving profile…" : "Save shop profile"}</button>
-      </form>
-    </section>
-
-    <section id="invoice" className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-      <h2 className="text-xl font-bold">Create an invoice draft</h2><p className="muted mt-1 text-sm">Add optional customer details and items. Saved catalogue prices are filled in for you and can be edited for this draft.</p>
-      <div id="customer-items" className="mt-4 scroll-mt-28 rounded-xl bg-slate-50 p-3"><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Step 2 · Customer (optional)</p><div id="customer-details" className="mt-3 grid scroll-mt-28 gap-3 sm:grid-cols-2"><label className="text-sm">Customer name (optional)<input className="field mt-1 min-h-11" aria-label="Customer name (optional)" value={customerName} onChange={event => { setCustomerName(event.target.value); clearPdf(); }} disabled={busy} /></label><label className="text-sm">Customer phone (optional)<input className="field mt-1 min-h-11" aria-label="Customer phone (optional)" type="tel" value={customerPhone} onChange={event => { setCustomerPhone(event.target.value); clearPdf(); }} disabled={busy} /></label></div>
-        <details className="mt-3 rounded-lg border bg-white p-3"><summary className="cursor-pointer text-sm font-semibold">Optional order, charges and payment details</summary><div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="text-sm">Order / service type (optional)<input className="field mt-1 min-h-11" aria-label="Order / service type" maxLength={80} placeholder="e.g. Standard" value={optional.orderType} onChange={event => { setOptional(value => ({ ...value, orderType: event.target.value })); clearPdf(); }} /></label>
-        <label className="text-sm">Counter number / POS (optional)<input className="field mt-1 min-h-11" aria-label="Counter number / POS" value={optional.counterReference} onChange={event => { setOptional(value => ({ ...value, counterReference: event.target.value })); clearPdf(); }} /></label>
-        <label className="text-sm">Reference number (optional)<input className="field mt-1 min-h-11" aria-label="Reference number" value={optional.referenceNumber} onChange={event => { setOptional(value => ({ ...value, referenceNumber: event.target.value })); clearPdf(); }} /></label>
-        <label className="text-sm sm:col-span-2">Business-specific note (optional)<textarea className="field mt-1" aria-label="Business-specific note" rows={2} maxLength={180} value={optional.businessNote} onChange={event => { setOptional(value => ({ ...value, businessNote: event.target.value })); clearPdf(); }} /></label>
-          <label className="text-sm">Discount ({currency})<input className="field mt-1" aria-label="Discount amount" type="number" min="0" step={moneyStep} value={optional.discount} onChange={event => { setOptional(value => ({ ...value, discount: event.target.value })); clearPdf(); }} /></label>
-          <label className="text-sm">Service charge ({currency})<input className="field mt-1" aria-label="Service charge" type="number" min="0" step={moneyStep} value={optional.serviceCharge} onChange={event => { setOptional(value => ({ ...value, serviceCharge: event.target.value })); clearPdf(); }} /></label>
-          <label className="text-sm">VAT rate (%)<input className="field mt-1" aria-label="VAT rate" type="number" min="0" max="100" step="0.01" value={optional.vatRate} onChange={event => { setOptional(value => ({ ...value, vatRate: event.target.value })); clearPdf(); }} /></label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label="Prices include VAT" checked={optional.vatInclusive} onChange={event => { setOptional(value => ({ ...value, vatInclusive: event.target.checked })); clearPdf(); }} />Prices already include VAT</label>
-          <label className="text-sm">Payment method<input className="field mt-1" aria-label="Payment method" value={optional.paymentMethod} onChange={event => { setOptional(value => ({ ...value, paymentMethod: event.target.value })); clearPdf(); }} /></label>
-          <label className="text-sm">Paid amount ({currency})<input className="field mt-1" aria-label="Paid amount" type="number" min="0" step={moneyStep} value={optional.paid} onChange={event => { setOptional(value => ({ ...value, paid: event.target.value })); clearPdf(); }} /></label>
-        </div><p className="muted mt-2 text-xs">VAT is a calculation aid only; no tax compliance is claimed. VAT applies to prices stated exclusive of VAT unless the inclusive option is selected.</p></details>
+    {screen==="invoice"&&<section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">Generate Invoice</h2><p className="muted mt-1 text-sm">Select saved products, adjust quantities and create a draft PDF.</p></div><div className="flex gap-2"><button type="button" className="btn-secondary min-h-11" onClick={resetInvoice}>New Invoice</button><button type="button" className="btn-secondary min-h-11" onClick={()=>setScreen("catalogue")}>Open Product Catalogue</button></div></div>
+      {!shopProfileValid&&<div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm">Complete Shop Setup before creating bills. <button type="button" className="font-semibold underline" onClick={()=>setScreen("setup")}>Open Shop Setup</button></div>}
+      {activeProducts.length===0&&<div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm">Add at least one saved product first. <button type="button" className="font-semibold underline" onClick={()=>setScreen("catalogue")}>Open Product Catalogue</button></div>}
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,0.9fr)]">
+        <div className="rounded-xl bg-slate-50 p-3"><label className="block text-sm font-semibold">Find a product<input className="field mt-1 min-h-11" aria-label="Search catalogue to add" type="search" placeholder="Search saved products" value={catalogSearch} onChange={event=>setCatalogSearch(event.target.value)} disabled={!shopProfileValid}/></label><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">{quickAddProducts.map(product=><button key={product.id} type="button" className="min-h-14 rounded-xl border bg-white p-3 text-left hover:border-emerald-600 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700" onClick={()=>addCatalogProduct(product)} disabled={!shopProfileValid}><span className="block font-semibold">{product.name}</span><span className="text-sm text-slate-600">{product.description?`${product.description} · `:""}{product.unit} · {formatLocalCurrency(parseCurrencyMinor(product.unitPrice,currency)||0,currency)}</span></button>)}</div>{quickAddProducts.length===0&&activeProducts.length>0&&<p className="muted mt-3 text-sm">No products match. <button type="button" className="font-semibold underline" onClick={()=>setScreen("catalogue")}>Open Product Catalogue</button></p>}</div>
+        <div className="rounded-xl border p-3 sm:p-4"><label className="block text-sm">Customer name (optional)<input className="field mt-1 min-h-11" aria-label="Customer name (optional)" value={customerName} onChange={event=>{setCustomerName(event.target.value);clearPdf();}}/></label><label className="mt-3 block text-sm">Customer mobile (optional)<input className="field mt-1 min-h-11" aria-label="Customer phone (optional)" type="tel" value={customerPhone} onChange={event=>{setCustomerPhone(event.target.value);clearPdf();}}/></label>
+          <h3 className="mt-4 font-bold">Current invoice</h3>{lines.length?lines.map((line,index)=><div key={line.rowKey} data-testid="quick-invoice-line" className="mt-2 rounded-lg bg-slate-50 p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-semibold">{line.name}</p>{line.description&&<p className="text-xs text-slate-600">{line.description}</p>}<p className="text-xs">{line.unit} · {formatLocalCurrency(parseCurrencyMinor(line.unitPrice,currency)||0,currency)} each · {calculation.valid?formatMoney(calculation.lineTotalsMinor[index]||0):"—"}</p></div><button className="min-h-11 px-2 text-sm font-semibold text-red-700 underline" type="button" aria-label={`Remove item ${index+1}`} onClick={()=>{setLines(current=>current.filter(row=>row.rowKey!==line.rowKey));clearPdf();}}>Remove</button></div><div className="mt-2 flex items-center gap-2"><button className="btn-secondary min-h-11 min-w-11" type="button" aria-label={`Decrease quantity for item ${index+1}`} onClick={()=>{const q=Math.max(0.001,Number(line.quantity)-1);updateLine(line.rowKey,{quantity:String(Number(q.toFixed(3)))});}}>−</button><input className="field min-h-11 max-w-28" aria-label={`Quantity for item ${index+1}`} type="number" min="0.001" step="0.001" value={line.quantity} onChange={event=>updateLine(line.rowKey,{quantity:event.target.value})}/><button className="btn-secondary min-h-11 min-w-11" type="button" aria-label={`Increase quantity for item ${index+1}`} onClick={()=>updateLine(line.rowKey,{quantity:String(Number(((Number(line.quantity)||0)+1).toFixed(3)))})}>+</button></div></div>):<p className="muted mt-2 rounded-lg bg-slate-50 p-4 text-sm">Select products from the catalogue to start this bill.</p>}
+          <details className="mt-3 rounded-lg border p-3"><summary className="cursor-pointer text-sm font-semibold">Optional details, charges and payment</summary><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-sm">Order / service type<input className="field mt-1" aria-label="Order / service type" value={optional.orderType} onChange={event=>setOptional(v=>({...v,orderType:event.target.value}))}/></label><label className="text-sm">Counter / POS reference<input className="field mt-1" aria-label="Counter / POS reference" value={optional.counterReference} onChange={event=>setOptional(v=>({...v,counterReference:event.target.value}))}/></label><label className="text-sm">Reference number<input className="field mt-1" aria-label="Reference number" value={optional.referenceNumber} onChange={event=>setOptional(v=>({...v,referenceNumber:event.target.value}))}/></label><label className="text-sm sm:col-span-2">Business-specific note<input className="field mt-1" aria-label="Business-specific note" maxLength={120} value={optional.businessNote} onChange={event=>setOptional(v=>({...v,businessNote:event.target.value}))}/></label><label className="text-sm">Discount ({currency})<input className="field mt-1" aria-label="Discount amount" type="number" min="0" step={moneyStep} value={optional.discount} onChange={event=>setOptional(v=>({...v,discount:event.target.value}))}/></label><label className="text-sm">Service charge ({currency})<input className="field mt-1" aria-label="Service charge" type="number" min="0" step={moneyStep} value={optional.serviceCharge} onChange={event=>setOptional(v=>({...v,serviceCharge:event.target.value}))}/></label><label className="text-sm">VAT rate (%)<input className="field mt-1" aria-label="VAT rate" type="number" min="0" max="100" step="0.01" value={optional.vatRate} onChange={event=>setOptional(v=>({...v,vatRate:event.target.value}))}/></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label="Prices include VAT" checked={optional.vatInclusive} onChange={event=>setOptional(v=>({...v,vatInclusive:event.target.checked}))}/>Prices include VAT</label><label className="text-sm">Payment method<input className="field mt-1" aria-label="Payment method" value={optional.paymentMethod} onChange={event=>setOptional(v=>({...v,paymentMethod:event.target.value}))}/></label><label className="text-sm">Paid amount ({currency})<input className="field mt-1" aria-label="Paid amount" type="number" min="0" step={moneyStep} value={optional.paid} onChange={event=>setOptional(v=>({...v,paid:event.target.value}))}/></label></div><p className="muted mt-2 text-xs">VAT is optional and is a calculation aid only.</p></details>
+          <div className="mt-4 rounded-xl bg-emerald-50 p-4"><div className="space-y-1 text-sm"><div className="flex justify-between"><span>Subtotal</span><span>{calculation.valid?formatMoney(calculation.totalMinor):"—"}</span></div>{optional.discount.trim()&&<div className="flex justify-between"><span>Discount</span><span>−{formatMoney(optionalTotals.discountMinor)}</span></div>}{optional.vatRate.trim()&&<div className="flex justify-between"><span>VAT ({optional.vatRate}%{optional.vatInclusive?", included":""})</span><span>{formatMoney(optionalTotals.vatMinor)}</span></div>}{optional.serviceCharge.trim()&&<div className="flex justify-between"><span>Service charge</span><span>{formatMoney(optionalTotals.serviceChargeMinor)}</span></div>}</div><div className="mt-2 flex justify-between border-t border-emerald-200 pt-2 text-lg font-extrabold"><span>Net total</span><span>{calculation.valid&&optionalTotals.valid?formatMoney(optionalTotals.grandTotalMinor):"—"}</span></div>{optional.paid.trim()&&optionalTotals.valid&&<div className="mt-1 space-y-1 border-t border-emerald-200 pt-2 text-sm"><div className="flex justify-between"><span>Paid</span><span>{formatMoney(optionalTotals.paidMinor||0)}</span></div><div className="flex justify-between font-semibold"><span>Balance due</span><span>{formatMoney(optionalTotals.dueMinor||0)}</span></div></div>}{calculation.valid&&!optionalTotals.valid&&<p className="mt-2 text-sm text-amber-900">Check the optional amounts, VAT rate, discount and paid amount.</p>}</div>
+          <div className="mt-3 flex flex-wrap gap-2"><button className="btn-primary min-h-11" type="button" onClick={()=>void saveDraft()} disabled={busy||!shopProfileValid||!calculation.valid||!optionalTotals.valid}>Save Draft</button><button className="btn-secondary min-h-11" type="button" onClick={()=>void generatePdf()} disabled={busy||!shopProfileValid||!calculation.valid||!optionalTotals.valid}>Generate PDF</button><button className="btn-secondary min-h-11" type="button" onClick={downloadPdf} disabled={!pdfFile||busy}>Download PDF</button><button className="btn-secondary min-h-11" type="button" onClick={()=>void sharePdf()} disabled={!pdfFile||busy}>Share PDF</button></div><p className="muted mt-3 text-xs">Drafting, PDF generation and sharing do not deduct stock. Formal issuance is OFF. If sharing is unavailable, DokanTools provides manual attachment guidance and never sends WhatsApp messages.</p></div>
       </div>
-      <div id="items" className="mt-5 scroll-mt-28 space-y-3"><div className="rounded-xl border border-emerald-100 bg-white p-3"><label className="block text-sm font-semibold" htmlFor="quick-catalog-search">Add from catalogue</label><input id="quick-catalog-search" className="field mt-2 min-h-11" aria-label="Search catalogue to add" type="search" placeholder="Search saved products" value={catalogSearch} onChange={event => setCatalogSearch(event.target.value)} disabled={busy} />{quickAddProducts.length > 0 && <div className="mt-2 grid gap-2 sm:grid-cols-2">{quickAddProducts.map(product => <button key={product.id} type="button" className="min-h-11 rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:border-emerald-500 hover:bg-emerald-50" onClick={() => { const existing = lines.find(line => line.catalogId === product.id); if (existing) updateLine(existing.rowKey, { quantity: String((Number(existing.quantity) || 0) + 1) }); else { const empty = lines.find(line => !line.name.trim()); if (empty) updateLine(empty.rowKey, { catalogId: product.id, linkToStock: false, name: product.name, unit: product.unit, quantity: "1", unitPrice: product.unitPrice }); else { setLines(current => [...current, { ...NEW_LINE, rowKey: nextLineKey, catalogId: product.id, name: product.name, unit: product.unit, unitPrice: product.unitPrice }]); setNextLineKey(value => value + 1); clearPdf(); } } }}>{product.name} · {product.unit} · {formatMoney(parseCurrencyMinor(product.unitPrice, currency) || 0)}</button>)}</div>}{products.length === 0 && <p className="muted mt-2 text-sm">Save reusable items in the catalogue below.</p>}</div><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Items</p>
-        {lines.map((line, index) => {
-          const selected = products.find(product => product.id === line.catalogId);
-          return <article key={line.rowKey} data-testid="quick-invoice-line" className="rounded-xl border border-slate-200 p-3 sm:p-4">
-            <div className="flex items-center justify-between"><h3 className="font-semibold">Item {index + 1}</h3>{lines.length > 1 && <button type="button" className="text-sm font-semibold text-red-700 underline" onClick={() => { setLines(current => current.filter(item => item.rowKey !== line.rowKey)); clearPdf(); }} disabled={busy}>Remove</button>}</div>
-            <label className="mt-3 block text-sm">Choose a catalogue item or enter a custom item<select className="field mt-1" aria-label={`Catalogue item for line ${index + 1}`} value={line.catalogId} onChange={event => selectCatalogItem(line.rowKey, event.target.value)} disabled={busy}><option value="">Custom item</option>{products.map(product => <option key={product.id} value={product.id}>{product.name} · {product.unit} · {product.unitPrice} {currency}{product.stock_tracking === false ? " · no stock tracking" : ""}</option>)}</select></label>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-sm">Item name<input className="field mt-1 min-h-11" aria-label={`Item name for line ${index + 1}`} value={line.name} onChange={event => updateLine(line.rowKey, { name: event.target.value })} disabled={busy} /></label><label className="text-sm">Unit of measure<input className="field mt-1 min-h-11" aria-label={`Unit for line ${index + 1}`} list="quick-invoice-units" value={line.unit} onChange={event => updateLine(line.rowKey, { unit: event.target.value })} disabled={busy} /></label><div><div className="text-sm">Quantity<div className="mt-1 flex gap-2"><button type="button" className="btn-secondary min-h-11 min-w-11" aria-label={`Decrease quantity for line ${index + 1}`} onClick={() => { const value = Math.max(0.001, (Number(line.quantity) || 1) - 1); updateLine(line.rowKey, { quantity: String(Number(value.toFixed(3))) }); }} disabled={busy}>-</button><input className="field min-h-11" aria-label={`Quantity for line ${index + 1}`} type="number" min="0.001" step="0.001" value={line.quantity} onChange={event => updateLine(line.rowKey, { quantity: event.target.value })} disabled={busy} /><button type="button" className="btn-secondary min-h-11 min-w-11" aria-label={`Increase quantity for line ${index + 1}`} onClick={() => updateLine(line.rowKey, { quantity: String(Number(((Number(line.quantity) || 0) + 1).toFixed(3))) })} disabled={busy}>+</button></div></div></div><label className="text-sm">Unit price ({currency})<input className="field mt-1 min-h-11" aria-label={`Unit price for line ${index + 1}`} type="number" min={moneyStep} step={moneyStep} value={line.unitPrice} onChange={event => updateLine(line.rowKey, { unitPrice: event.target.value })} disabled={busy} /></label></div>
-            {selected && selected.stock_tracking !== false && <label className="mt-3 flex items-start gap-2 rounded-lg bg-slate-50 p-3 text-sm"><input className="mt-1" type="checkbox" aria-label={`Link line ${index + 1} to stock tracking`} checked={line.linkToStock} onChange={event => updateLine(line.rowKey, { linkToStock: event.target.checked })} disabled={busy} /><span><strong>Link to tracked inventory</strong><span className="muted block text-xs">Optional. Drafting still never changes stock. A completed sale remains a separate action in the advanced workspace.</span></span></label>}
-            <p className="mt-3 text-right text-sm font-semibold">Line total: {calculation.valid ? formatMoney(calculation.lineTotalsMinor[index] ?? 0) : "—"}</p>
-          </article>;
-        })}
-      </div>
-      <button className="btn-secondary mt-3 min-h-11" type="button" onClick={() => { setLines(current => [...current, { ...NEW_LINE, rowKey: nextLineKey }]); setNextLineKey(value => value + 1); clearPdf(); }} disabled={busy}>+ Add another item</button>
-      <div id="review-total" className="mt-4 scroll-mt-28 rounded-xl bg-emerald-50 p-4"><p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-800">Step 4 · Review total</p><div className="flex justify-between text-lg font-extrabold"><span>Total</span><span>{calculation.valid && optionalTotals.valid ? formatMoney(optionalTotals.grandTotalMinor) : "—"}</span></div>{calculation.valid && !optionalTotals.valid && <p className="mt-1 text-sm text-amber-800">Check optional amounts and VAT rate. Discount cannot exceed subtotal; paid amount cannot exceed total.</p>}</div>
-      <div id="draft-actions" className="mt-4 scroll-mt-28"><p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-700">Step 5 · Save draft</p><button className="btn-primary min-h-11" type="button" onClick={() => void saveDraft()} disabled={busy || !shopProfileValid || !calculation.valid || !optionalTotals.valid}>{busy && status.startsWith("Saving draft") ? "Saving…" : draftId ? "Update saved draft" : "Save draft locally"}</button></div>
-      <div id="generate-pdf" className="mt-4 scroll-mt-28"><p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-700">Step 6 · Generate PDF</p><button className="btn-secondary min-h-11" type="button" onClick={() => void generatePdf()} disabled={busy || !shopProfileValid || !calculation.valid || !optionalTotals.valid}>Generate branded A6 PDF</button></div>
-      <div id="download-share" className="mt-4 scroll-mt-28"><p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-700">Step 7 · Download or share</p><div className="flex flex-wrap gap-2"><button className="btn-secondary min-h-11" type="button" onClick={downloadPdf} disabled={!pdfFile || busy}>Download PDF</button><button className="btn-secondary min-h-11" type="button" onClick={() => void sharePdf()} disabled={!pdfFile || busy}>Share PDF</button></div></div>
-      <p className="muted mt-3 text-xs">Save, PDF generation, and sharing do not deduct stock. Issuance remains OFF. If device file sharing is unavailable, DokanTools will give you manual WhatsApp attachment instructions; it never sends a message.</p>
-    </section>
+    </section>}
 
-    <datalist id="quick-invoice-units"><option value="Piece" /><option value="Box" /><option value="Kg" /><option value="Liter" /><option value="Pack" /></datalist>
-    <details className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"><summary className="cursor-pointer text-lg font-bold">Optional: save a catalogue item</summary><p className="muted mt-1 text-sm">Add reusable item details. Stock tracking is off by default; no stock is created by saving this catalogue item.</p><form className="mt-4 grid gap-3 sm:grid-cols-3" onSubmit={event => void saveCatalogItem(event)}><label className="text-sm">Item name<input className="field mt-1" aria-label="New catalogue item name" required value={catalogName} onChange={event => setCatalogName(event.target.value)} disabled={busy} /></label><label className="text-sm">Unit<input className="field mt-1" aria-label="New catalogue item unit" list="quick-invoice-units" required value={catalogUnit} onChange={event => setCatalogUnit(event.target.value)} disabled={busy} /></label><label className="text-sm">Selling price ({currency})<input className="field mt-1" aria-label="New catalogue item price" type="number" min={moneyStep} step={moneyStep} required value={catalogPrice} onChange={event => setCatalogPrice(event.target.value)} disabled={busy} /></label><label className="flex items-start gap-2 text-sm sm:col-span-3"><input type="checkbox" checked={catalogTracksStock} onChange={event => setCatalogTracksStock(event.target.checked)} disabled={busy} /><span><strong>Track stock for this item</strong><span className="muted block text-xs">Optional and off by default. Turn this on only when you want this catalogue item linked to inventory workflows.</span></span></label><button className="btn-secondary sm:col-span-3 sm:w-fit" type="submit" disabled={busy}>Save catalogue item</button></form></details>
+    {screen==="drafts"&&<section className="rounded-2xl border bg-white p-4 shadow-sm sm:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold">Draft History</h2><p className="muted mt-1 text-sm">{drafts.length} saved drafts. Local and not issued.</p></div><label className="w-full text-sm sm:max-w-xs">Search drafts<input className="field mt-1 min-h-11" aria-label="Search drafts" type="search" value={draftSearch} onChange={event=>setDraftSearch(event.target.value)}/></label></div>{visibleDrafts.length?<div className="mt-3 space-y-2">{visibleDrafts.map(draft=><div key={draft.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"><div><strong>{draft.customer?.name||draft.shop?.name||"Invoice draft"}</strong><p className="text-sm">{draft.lines.length} items · {formatLocalCurrency(draftDisplayTotal(draft),draft.currency||currency)} · Not issued</p></div><div className="flex gap-2"><button className="btn-secondary min-h-11" type="button" onClick={()=>{loadDraft(draft);setScreen("invoice");}}>Reopen</button><button className="btn-secondary min-h-11" type="button" onClick={()=>{duplicateDraft(draft);setScreen("invoice");}}>Duplicate</button><button className="btn-secondary min-h-11" type="button" onClick={()=>void deleteDraft(draft)}>Delete</button></div></div>)}</div>:<p className="muted mt-3">No saved drafts match this search.</p>}</section>}
 
-    <section id="saved-drafts" className="mt-5 scroll-mt-28 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-bold">Draft history</h2><p className="muted mt-1 text-sm">{drafts.length} saved draft{drafts.length === 1 ? "" : "s"}. Drafts are local and not issued.</p></div><label className="w-full text-sm sm:max-w-xs">Search drafts<input className="field mt-1 min-h-11" aria-label="Search drafts" type="search" value={draftSearch} onChange={event => setDraftSearch(event.target.value)} placeholder="Shop, customer, item…" /></label></div>{visibleDrafts.length ? <div className="mt-3 space-y-2">{visibleDrafts.map(draft => <div key={draft.id} className="rounded-xl border p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><strong>{draft.customer?.name || "Invoice draft"}</strong><p className="muted break-words text-xs">{draft.shop?.name} · {draft.lines.length} item(s) · {formatLocalCurrency(draftDisplayTotal(draft), draft.currency || currency)} · Not issued</p><p className="muted mt-1 text-xs">{draft.lines.map(line => line.name).join(", ")}</p></div><div className="flex flex-wrap gap-2"><button className="btn-secondary min-h-11" type="button" onClick={() => loadDraft(draft)} disabled={busy}>Reopen</button><button className="btn-secondary min-h-11" type="button" onClick={() => duplicateDraft(draft)} disabled={busy}>Duplicate</button><button className="min-h-11 rounded-xl border border-red-200 px-4 font-semibold text-red-700 hover:bg-red-50" type="button" onClick={() => void deleteDraft(draft)} disabled={busy}>Delete</button></div></div></div>)}</div> : <p className="muted mt-3 rounded-xl bg-slate-50 p-4 text-sm">{drafts.length ? "No drafts match that search." : "No local drafts yet. Save a draft and it will appear here."}</p>}</section>
-
-    <details className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"><summary className="cursor-pointer text-lg font-bold">Backup and restore</summary><p className="muted mt-2 text-sm">Backups contain the local workspace, shop logo/location settings, drafts, products, and existing inventory records. Google Drive is optional; local export works without an account.</p><div className="mt-3 flex flex-wrap gap-2"><button className="btn-secondary" type="button" onClick={() => void exportBackup()} disabled={busy}>Export local backup</button><label className="btn-secondary cursor-pointer">Restore / merge backup<input className="sr-only" type="file" accept="application/json,.json" aria-label="Restore local backup" onChange={event => { void importBackup(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} disabled={busy} /></label>{clientId && <span className="muted self-center text-xs">Google Drive backup is also available in the advanced workspace.</span>}</div></details>
-
-    <details className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"><summary className="cursor-pointer font-semibold">Possible future paid capabilities (not available today)</summary><ul className="mt-3 list-inside list-disc space-y-1 text-sm text-slate-600"><li>Advanced inventory and stock controls</li><li>Demand forecasting</li><li>Material requirements planning (MRP) and markup comparison</li><li>Manual competitor price comparison</li><li>Advanced pricing recommendations</li></ul><p className="muted mt-3 text-xs">These are future ideas only. There are no paid subscriptions or market-scraping features in this release.</p></details>
-
-    <p className="mt-6 text-center text-xs text-slate-500">Data stays in this browser by default. Keep a backup. <Link href="/local-invoice/" className="underline">Advanced inventory, purchases, completed sales, expenses, and profit tools</Link>.</p>
+    {screen==="backup"&&<section className="rounded-2xl border bg-white p-4 shadow-sm sm:p-6"><h2 className="text-xl font-bold">Backup and Restore</h2><p className="muted mt-1 text-sm">Backups contain this local shop, catalogue, drafts and existing inventory records.</p><div className="mt-3 flex flex-wrap gap-2"><button className="btn-secondary min-h-11" type="button" onClick={()=>void exportBackup()} disabled={busy}>Export local backup</button><label className="btn-secondary min-h-11 cursor-pointer">Restore / merge backup<input className="sr-only" type="file" accept="application/json,.json" aria-label="Restore local backup" onChange={event=>{void importBackup(event.currentTarget.files?.[0]);event.currentTarget.value="";}} disabled={busy}/></label></div></section>}
+    <datalist id="quick-invoice-units">{["Piece","Plate","Kg","Gram","Litre","Pack","Box","Service","Liter"].map(unit=><option key={unit} value={unit}/>)}</datalist>
   </main>;
 }

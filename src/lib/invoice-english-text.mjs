@@ -42,6 +42,7 @@ export function validateDraftMemoEnglish(data = {}) {
   for (const [key, value] of Object.entries(data.totals || {})) requireInvoiceEnglish(value, `invoice ${key}`);
   for (const [index, line] of (data.lines || []).entries()) {
     requireInvoiceEnglish(line.name, `item ${index + 1} name`);
+    requireInvoiceEnglish(line.description, `item ${index + 1} description`);
     requireInvoiceEnglish(line.quantity, `item ${index + 1} quantity`);
     requireInvoiceEnglish(line.unit, `item ${index + 1} unit`);
     requireInvoiceEnglish(line.unitPrice, `item ${index + 1} rate`);

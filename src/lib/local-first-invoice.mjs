@@ -103,6 +103,8 @@ export function createLocalInvoiceDraft({ workspaceId, shop, customer, lines, cu
     optional: { ...optional },
     lines: lines.map(line => ({
       name: String(line.name).trim(),
+      ...(typeof line.description === "string" && line.description.trim() ? { description: line.description.trim() } : {}),
+      ...(typeof line.catalogProductId === "string" && line.catalogProductId ? { catalogProductId: line.catalogProductId } : {}),
       quantity: String(line.quantity),
       unit: String(line.unit ?? "").trim(),
       unitPrice: String(line.unitPrice),
@@ -187,7 +189,10 @@ export function validateLocalBackup(backup) {
       if (storeName === "products") {
         if (!nonEmpty(record.name) ||
             !nonEmpty(record.unit) ||
-            !validateLocalUnitPrice(record.unitPrice, backupCurrency).valid) {
+            !validateLocalUnitPrice(record.unitPrice, backupCurrency).valid ||
+            (record.description !== undefined && typeof record.description !== "string") ||
+            (record.stock_quantity !== undefined && (typeof record.stock_quantity !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d{1,3})?$/.test(record.stock_quantity))) ||
+            (record.archived !== undefined && typeof record.archived !== "boolean")) {
           throw new Error("INVALID_BACKUP_PRODUCT");
         }
       }
@@ -216,6 +221,8 @@ export function validateLocalBackup(backup) {
             !record.lines.every(line =>
               object(line) &&
               nonEmpty(line.name) &&
+              (line.description === undefined || typeof line.description === "string") &&
+              (line.catalogProductId === undefined || (typeof line.catalogProductId === "string" && line.catalogProductId.length > 0)) &&
               typeof line.quantity === "string" &&
               typeof line.unit === "string" &&
               typeof line.unitPrice === "string" &&

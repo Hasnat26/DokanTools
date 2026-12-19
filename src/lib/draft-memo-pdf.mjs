@@ -148,7 +148,7 @@ export function createDraftMemoPdf(data) {
   const continuationContentTop = 41;
   const reserveTotalsOnFirstPage = totalBlockHeight < 47;
   for (const line of lines) {
-    const itemLines = wrap(line.name, 34);
+    const itemLines = wrap([clean(line.name), clean(line.description)].filter(Boolean).join(" — "), 34);
     const cells = [
       wrap(`${clean(line.quantity)} ${clean(line.unit)}`.trim(), 16),
       wrap(money(line.unitPriceMinor), 17),
@@ -226,11 +226,11 @@ export function createDraftMemoPdf(data) {
       doc.addImage(data.creditQrDataUrl, "PNG", creditX, QR_Y, qrSize, qrSize);
       doc.link(creditX, QR_Y, qrSize, qrSize, { url: data.creditDestination || DEFAULT_INVOICE_CREDIT_DESTINATION });
     }
-    if (data.creditLogoDataUrl) doc.addImage(data.creditLogoDataUrl, "PNG", (W - 30) / 2, 138.5, 30, 7.7);
+    if (data.creditLogoDataUrl) doc.addImage(data.creditLogoDataUrl, "PNG", (W - 30) / 2, 135.5, 30, 7.7);
     doc.setFont("helvetica", "bold"); doc.setFontSize(6.2); doc.setTextColor(...green);
-    text("Created with DokanTools", W / 2, 147, { align: "center" });
+    text("Created with DokanTools", W / 2, 145.5, { align: "center" });
     doc.setFont("helvetica", "normal"); doc.setFontSize(5.1); doc.setTextColor(...muted);
-    text("DRAFT ONLY - NOT AN ISSUED INVOICE", W / 2, 145, { align: "center" });
+    text("DRAFT ONLY - NOT AN ISSUED INVOICE", W / 2, 112.5, { align: "center" });
   }
 
   const pageCount = doc.getNumberOfPages();

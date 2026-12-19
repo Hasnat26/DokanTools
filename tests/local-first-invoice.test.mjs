@@ -73,6 +73,14 @@ test("draft invoice lines retain selected catalog price and an explicit override
   }] }), /PRICE_OVERRIDE_REASON_REQUIRED/);
 });
 
+test("drafts retain catalogue identity and immutable product description snapshots", () => {
+  const draft = createLocalInvoiceDraft({ workspaceId: "workspace-1", id: "catalog-snapshot", shop: {}, customer: {}, lines: [{
+    name: "Synthetic tea", description: "Original product description", catalogProductId: "stable-product-id", quantity: "2", unit: "Box", unitPrice: "12.00", catalogUnitPrice: "12.00",
+  }] });
+  assert.deepEqual(draft.lines[0], { name: "Synthetic tea", description: "Original product description", catalogProductId: "stable-product-id", quantity: "2", unit: "Box", unitPrice: "12.00", catalogUnitPrice: "12.00" });
+  assert.equal(draft.total_minor, 2400);
+});
+
 test("draft snapshot preserves selected currency code and minor-unit scale", () => {
   const draft = createLocalInvoiceDraft({ workspaceId: "workspace-1", id: "kwd-draft", currency: "KWD", shop: {}, customer: {}, lines: [{ name: "Demo item", quantity: "1", unit: "pc", unitPrice: "1.234" }] });
   assert.equal(draft.currency, "KWD");
