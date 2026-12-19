@@ -1,4 +1,4 @@
-export const A6_PAGE = Object.freeze({ width: 105, height: 148, left: 6, right: 99, top: 6, bodyBottom: 106.5, closingTop: 115, footerTop: 135, footerBottom: 142 });
+export const A6_PAGE = Object.freeze({ width: 105, height: 148, left: 6, right: 99, top: 6, bodyBottom: 106.5, closingTop: 108, footerTop: 135, footerBottom: 142 });
 export const DRAFT_MEMO_META_LINE_HEIGHT_MM = 2.82;
 const intersects = (a, b) => a.x < b.x + b.width - 0.01 && a.x + a.width > b.x + 0.01 && a.y < b.y + b.height - 0.01 && a.y + a.height > b.y + 0.01;
 const rect = (kind, x, y, width, height, extra = {}) => ({ kind, x, y, width, height, ...extra });
@@ -143,19 +143,20 @@ export function planDraftMemoLayout(data, measure) {
     p.elements.push(rect("page-number", 75, 135, 24, 2, { region: "footer", content: `Page ${i + 1} of ${pageCount}` }));
   });
   const final = pages.at(-1);
-  final.elements.push(rect("footer-rule", 6, 115, 93, 0.2, { region: "closing" }));
+  final.elements.push(rect("footer-rule", 6, 108, 93, 0.2, { region: "closing" }));
   const hasLocation = Boolean(data.shopQrDataUrl), hasPromo = Boolean(data.creditQrDataUrl);
-  const promoX = hasLocation ? 60.5 : 46.25, locationX = 32;
+  const qrSize = 19, qrY = 112.5;
+  const locationX = hasLocation && hasPromo ? 23 : 43;
   if (hasLocation) {
-    final.elements.push(rect("location-qr", 23.5, 119, 12, 12, { region: "closing", group: "location-qr" }));
-    final.elements.push(rect("location-qr-caption", 18, 131.5, 23, 2, { region: "closing", group: "location-caption" }));
+    final.elements.push(rect("location-qr", locationX, qrY, qrSize, qrSize, { region: "closing", group: "location-qr" }));
+    final.elements.push(rect("location-qr-caption", locationX - 5.5, 132, 30, 2, { region: "closing", group: "location-caption" }));
   }
   if (hasPromo) {
-    const x = hasLocation ? 70 : 47;
-    final.elements.push(rect("promo-qr", x - 0.5, 119, 12, 12, { region: "closing", group: "promo-qr" }));
-    final.elements.push(rect("promo-qr-caption", x - 6, 131.5, 23, 2, { region: "closing", group: "promo-caption" }));
+    const x = hasLocation ? 62.5 : 43;
+    final.elements.push(rect("promo-qr", x, qrY, qrSize, qrSize, { region: "closing", group: "promo-qr" }));
+    final.elements.push(rect("promo-qr-caption", x - 5.5, 132, 30, 2, { region: "closing", group: "promo-caption" }));
   }
-  final.elements.push(rect("credit-text", 31, 115.6, 43, 1.5, { region: "closing" }));
+  final.elements.push(rect("credit-text", 31, 109.4, 43, 1.5, { region: "closing" }));
   const validated = assertPlan({ pageWidth: 105, pageHeight: 148, pages });
   return validated;
 }

@@ -64,6 +64,15 @@ test("Quick Invoice PDF keeps both QR destinations and mandatory brand credit in
   const pageText = pdf.internal.pages[1].join(" ");
   assert.doesNotMatch(pageText, /[\u0980-\u09FF]/, "generated invoice text contains English characters only");
   assert.ok(pageText.includes("Standard service") && pageText.includes("POS-1") && pageText.includes("Cash"));
+  const closing = pdf.quickInvoiceLayout.pages[0].elements;
+  const qrBoxes = closing.filter(item => item.kind === "location-qr" || item.kind === "promo-qr");
+  assert.equal(qrBoxes.length, 2);
+  assert.ok(qrBoxes.every(item => item.width === 19 && item.height === 19), "QR image boxes include a four-module quiet zone and measure 19 mm overall");
+  for (const qr of qrBoxes) {
+    const caption = closing.find(item => item.group === (qr.kind === "location-qr" ? "location-caption" : "promo-caption"));
+    assert.ok(caption.y >= qr.y + qr.height, "QR captions sit below the full QR image and quiet zone");
+    assert.ok(caption.y + caption.height < A6_PAGE.footerTop, "QR caption remains above the running footer band");
+  }
 
   const minimal = createDraftMemoPdf({ currency: "BDT", shop: { name: "Synthetic Shop", address: "Synthetic Address", phone: "555-0100" }, lines: [{ name: "Item", quantity: "1", unit: "Piece", unitPriceMinor: 100, lineTotalMinor: 100 }], totals: { subtotalMinor: 100, discountMinor: 0, serviceChargeMinor: 0, vatMinor: 0, vatRate: "", vatInclusive: false, grandTotalMinor: 100, paidMinor: null, dueMinor: null } });
   const minimalText = minimal.internal.pages[1].join(" ");

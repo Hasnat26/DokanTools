@@ -168,9 +168,9 @@ export function createDraftMemoPdf(input) {
     txt(`Page ${index + 1} of ${pageCount}`, R, 136.5, { align: "right" });
     doc.setFont("helvetica", "bold"); doc.setTextColor(...muted); txt("DRAFT ONLY - NOT AN ISSUED INVOICE", M, 136.5);
     if (index + 1 !== pageCount) continue;
-    rule(115);
-    const hasLocation = Boolean(data.shopQrDataUrl), hasCreditQr = Boolean(data.creditQrDataUrl), qr = 12, qrY = 119;
-    const locationX = 23.5, creditX = hasLocation ? 69.5 : 46.5;
+    rule(108);
+    const hasLocation = Boolean(data.shopQrDataUrl), hasCreditQr = Boolean(data.creditQrDataUrl), qr = 19, qrY = 112.5;
+    const locationX = hasLocation && hasCreditQr ? 23 : 43, creditX = hasLocation ? 62.5 : 43;
     if (hasLocation) {
       doc.addImage(data.shopQrDataUrl, "PNG", locationX, qrY, qr, qr);
       doc.setFont("helvetica", "bold"); doc.setFontSize(5.1); doc.setTextColor(...ink); txt("Shop location", locationX + qr / 2, 134, { align: "center" });
@@ -181,7 +181,7 @@ export function createDraftMemoPdf(input) {
       doc.link(creditX, qrY, qr, qr, { url: data.creditDestination || DEFAULT_INVOICE_CREDIT_DESTINATION });
       doc.setFont("helvetica", "bold"); doc.setFontSize(5.1); doc.setTextColor(...ink); txt("DokanTools", creditX + qr / 2, 134, { align: "center" });
     }
-    doc.setFont("helvetica", "bold"); doc.setFontSize(5.2); doc.setTextColor(...green); txt("Created with DokanTools", W / 2, 117.4, { align: "center" });
+      doc.setFont("helvetica", "bold"); doc.setFontSize(5.2); doc.setTextColor(...green); txt("Created with DokanTools", W / 2, 111.3, { align: "center" });
   }
   if (Math.abs(doc.internal.pageSize.getWidth() - 105) > 0.02 || Math.abs(doc.internal.pageSize.getHeight() - 148) > 0.02) throw new Error("PDF pages must use readable A6 portrait dimensions.");
   doc.quickInvoiceLayout = plan;
