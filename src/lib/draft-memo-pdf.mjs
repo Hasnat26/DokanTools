@@ -2,13 +2,15 @@ import { jsPDF } from "jspdf";
 import { formatLocalCurrency, isLocalCurrency, parseCurrencyMinor } from "./local-currency.mjs";
 import { DEFAULT_INVOICE_CREDIT_DESTINATION } from "./quick-invoice-branding.mjs";
 import { validateDraftMemoEnglish } from "./invoice-english-text.mjs";
+import { A6_PAGE, layoutDraftMemoContinuationHeader, layoutDraftMemoMetadata, planDraftMemoLayout } from "./draft-memo-layout.mjs";
 
 const clean = value => String(value ?? "").trim();
 
-export function createDraftMemoPdf(data) {
-  validateDraftMemoEnglish(data);
-  const currency = data.currency || "BDT";
+export function createDraftMemoPdf(input) {
+  validateDraftMemoEnglish(input);
+  const currency = input.currency || "BDT";
   if (!isLocalCurrency(currency)) throw new Error("UNSUPPORTED_CURRENCY");
+  let data = input;
   const oldMinor = value => {
     if (value == null || value === "") return null;
     const tagged = String(value).match(/^([A-Z]{3})\s+(.+)$/);
@@ -16,225 +18,172 @@ export function createDraftMemoPdf(data) {
     return parseCurrencyMinor(tagged ? tagged[2] : String(value), currency);
   };
   if (!data.totals?.subtotalMinor) {
-    const oldTotals = data.totals || {};
+    const old = data.totals || {};
     data = { ...data,
       lines: (data.lines || []).map(line => ({ ...line, unitPriceMinor: oldMinor(line.unitPrice) ?? 0, lineTotalMinor: oldMinor(line.lineTotal) ?? 0 })),
       shopQrDataUrl: data.shopQrDataUrl || data.qrDataUrl || "",
-      totals: { subtotalMinor: oldMinor(oldTotals.subtotal) ?? 0, discountMinor: oldMinor(oldTotals.discount) ?? 0, serviceChargeMinor: 0, vatMinor: oldMinor(oldTotals.tax) ?? 0, vatRate: "", vatInclusive: false, grandTotalMinor: oldMinor(oldTotals.grandTotal) ?? 0, paidMinor: oldMinor(oldTotals.paid), dueMinor: oldMinor(oldTotals.due) },
+      totals: { subtotalMinor: oldMinor(old.subtotal) ?? 0, discountMinor: oldMinor(old.discount) ?? 0, serviceChargeMinor: 0, vatMinor: oldMinor(old.tax) ?? 0, vatRate: "", vatInclusive: false, grandTotalMinor: oldMinor(old.grandTotal) ?? 0, paidMinor: oldMinor(old.paid), dueMinor: oldMinor(old.due) },
     };
   }
-
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a6", compress: true });
-  const W = 105, M = 6, R = W - M, C = W - 2 * M;
-  const BODY_BOTTOM = 110.5, FOOTER_RULE_Y = 115, QR_Y = 117, QR_SIZE = 13;
-  const LINE_H = 2.45, MAX_ROW_LINES_PER_PAGE = Math.floor((BODY_BOTTOM - 40 - 1.4) / LINE_H);
+  const M = A6_PAGE.left, R = A6_PAGE.right, W = A6_PAGE.width, C = R - M;
   const green = [7, 94, 80], ink = [45, 55, 52], muted = [95, 105, 101];
-  const text = (value, x, y, options) => doc.text(clean(value), x, y, options);
-  const wrap = (value, width) => doc.splitTextToSize(clean(value), width);
-  const rule = (y, strong = false) => { doc.setDrawColor(...green); doc.setLineWidth(strong ? 0.45 : 0.18); doc.line(M, y, R, y); };
-  const money = minor => formatLocalCurrency(minor, currency);
-  const now = data.createdAt ? new Date(data.createdAt) : new Date();
-  const dateTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", day: "2-digit", month: "2-digit", year: "numeric" }).format(now);
-  const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
-  const draftRef = clean(data.draftReference || "DRAFT");
-  const optional = data.optional || {};
-  let y = 0;
-
-  function drawShopIdentity(compact = false) {
-    let top = compact ? 2.5 : 5;
-    if (data.logoDataUrl) {
-      try {
-        const format = data.logoDataUrl.slice(5, data.logoDataUrl.indexOf(";")).split("/")[1].toUpperCase();
-        const props = doc.getImageProperties(data.logoDataUrl);
-        const ratio = Math.min(20 / props.width, (compact ? 8 : 10.5) / props.height);
-        const imageW = props.width * ratio, imageH = props.height * ratio;
-        doc.addImage(data.logoDataUrl, format, (W - imageW) / 2, top, imageW, imageH);
-        top += imageH + 0.7;
-      } catch { /* keep the shop name and mandatory DokanTools credit if an uploaded logo is malformed */ }
-    }
-    doc.setFont("helvetica", "bold"); doc.setFontSize(compact ? 9.2 : 10.5); doc.setTextColor(...green);
-    const shopName = wrap(data.shop?.name || "Shop", C);
-    doc.text(shopName, W / 2, top + 3.2, { align: "center", lineHeightFactor: 1.12 });
-    top += shopName.length * (compact ? 3.1 : 3.9) + 0.3;
-    doc.setFont("helvetica", "normal"); doc.setFontSize(compact ? 5.8 : 6.4); doc.setTextColor(...ink);
-    for (const detail of [data.shop?.address, data.shop?.phone ? `Mobile: ${data.shop.phone}` : "", data.shop?.bin ? `BIN: ${data.shop.bin}` : ""].filter(Boolean)) {
-      const rows = wrap(detail, C);
-      doc.text(rows, W / 2, top + 2.5, { align: "center", lineHeightFactor: 1.28 });
-      top += rows.length * (compact ? 2.6 : 3.1);
-    }
-    top += 1; rule(top, true);
-    return top + (compact ? 1.6 : 2.8);
-  }
-
-  function drawMetaRows() {
-    const title = "INVOICE";
-    doc.setFont("helvetica", "bold"); doc.setFontSize(9.3); doc.setTextColor(...green);
-    text(title, M, y + 2.8);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(6); doc.setTextColor(...ink);
-    text(`Reference: ${draftRef}`, M, y + 6.7);
-    text(`Date: ${dateTime}`, 57, y + 6.7, { align: "right" });
-    y += 5.8;
-
-    const pairs = [
-      ["Customer", data.customer?.name, "Mobile", data.customer?.phone],
-      ["Order / service", optional.orderType, "Counter / POS", optional.counterReference],
-      ["Time", time, "Reference", optional.referenceNumber],
-    ];
-    doc.setFont("helvetica", "normal"); doc.setFontSize(6.1); doc.setTextColor(...ink);
-    for (const [leftLabel, leftValue, rightLabel, rightValue] of pairs) {
-      if (!leftValue && !rightValue) continue;
-      const leftRows = leftValue ? wrap(`${leftLabel}: ${leftValue}`, 38) : [];
-      const rightRows = rightValue ? wrap(`${rightLabel}: ${rightValue}`, 38) : [];
-      const rows = Math.max(leftRows.length, rightRows.length);
-      if (leftRows.length) doc.text(leftRows, M, y + 2.2, { lineHeightFactor: 1.15 });
-      if (rightRows.length) doc.text(rightRows, 58, y + 2.2, { lineHeightFactor: 1.15 });
-      y += rows * 2.3;
-    }
-    y += 1; rule(y); y += 3;
-  }
-
-  function drawContinuationHeading() {
-    y = drawShopIdentity(true);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(9.1); doc.setTextColor(...green);
-    text("INVOICE - CONTINUED", M, y + 2.8);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(6); doc.setTextColor(...ink);
-    text(`Reference: ${draftRef}`, M, y + 6.7);
-    text(`Date: ${dateTime}  Time: ${time}`, R, y + 6.7, { align: "right" });
-    y += 5.8;
-    rule(y); y += 3;
-  }
-
-  function drawTableHeader() {
-    doc.setFont("helvetica", "bold"); doc.setFontSize(6); doc.setTextColor(...ink);
-    text("Item", M, y + 2.2);
-    text("Qty", 58, y + 2.2, { align: "right" });
-    text("Rate", 78, y + 2.2, { align: "right" });
-    text("Amount", R, y + 2.2, { align: "right" });
-    y += 2.4; rule(y); y += 1;
-    doc.setFont("helvetica", "normal"); doc.setFontSize(6.15); doc.setTextColor(...ink);
-  }
-
-  function nextPage(withItemsTable = true) {
-    doc.addPage("a6", "portrait");
-    drawContinuationHeading();
-    if (withItemsTable) drawTableHeader();
-  }
-
-  y = drawShopIdentity();
-  drawMetaRows();
-  drawTableHeader();
-
-  const lines = data.lines || [];
-  const totalRows = [
-    { label: "Subtotal", amount: data.totals.subtotalMinor },
-    ...(optional.discount !== undefined && optional.discount !== "" ? [{ label: "Discount", amount: -data.totals.discountMinor }] : []),
-    ...(optional.serviceCharge !== undefined && optional.serviceCharge !== "" ? [{ label: "Service charge", amount: data.totals.serviceChargeMinor }] : []),
-    ...(optional.vatRate ? [{ label: `VAT${data.totals.vatInclusive ? " included" : " exclusive"} ${optional.vatRate}%`, amount: data.totals.vatMinor }] : []),
-    { label: "Net Total", amount: data.totals.grandTotalMinor, bold: true, strong: true },
-  ];
-  const paymentMethod = clean(optional.paymentMethod);
-  if (paymentMethod) totalRows.push({ label: `Payment method: ${paymentMethod}`, amount: null });
-  if (optional.paid !== undefined && optional.paid !== "") totalRows.push({ label: "Paid", amount: data.totals.paidMinor });
-  if (data.totals.dueMinor !== null && data.totals.dueMinor !== undefined) totalRows.push({ label: "Balance Due", amount: data.totals.dueMinor, bold: true });
-  const businessNote = clean(optional.businessNote);
-  if (businessNote) totalRows.push({ label: `Note: ${businessNote}`, amount: null });
-  function measureTotalRow(row) {
-    const amountText = row.amount === null ? "" : money(row.amount);
-    return Math.max(wrap(row.label, 58).length, amountText ? wrap(amountText, 28).length : 1) * LINE_H + (row.strong ? 2.4 : 1.1);
-  }
-  const thankYou = clean(data.shop?.footerMessage || data.shop?.footer_message) || "Thank you for your business!";
-  const thankYouLines = wrap(thankYou, C);
-  const totalBlockHeight = totalRows.reduce((sum, row) => sum + measureTotalRow(row), 0) + thankYouLines.length * LINE_H + 7;
-  const continuationContentTop = 41;
-  const reserveTotalsOnFirstPage = totalBlockHeight < 47;
-  for (const line of lines) {
-    const itemLines = wrap([clean(line.name), clean(line.description)].filter(Boolean).join(" — "), 34);
-    const cells = [
-      wrap(`${clean(line.quantity)} ${clean(line.unit)}`.trim(), 16),
-      wrap(money(line.unitPriceMinor), 17),
-      wrap(money(line.lineTotalMinor), 19),
-    ];
-    const fullRows = Math.max(itemLines.length, ...cells.map(cell => cell.length));
-    const rowHeight = fullRows * LINE_H + 1.4;
-    const availableLines = Math.floor((BODY_BOTTOM - y - 1.4) / LINE_H);
-    if (fullRows > availableLines && fullRows <= MAX_ROW_LINES_PER_PAGE) nextPage();
-
-    let offset = 0, firstSegment = true;
-    while (offset < fullRows) {
-      let available = Math.floor((BODY_BOTTOM - y - 1.4) / LINE_H);
-      if (available < 1) { nextPage(); available = Math.floor((BODY_BOTTOM - y - 1.4) / LINE_H); }
-      const count = Math.min(available, fullRows - offset);
-      const textSegment = itemLines.slice(offset, offset + count);
-      if (offset + count > itemLines.length) textSegment.push(...Array(Math.min(count - textSegment.length, offset + count - itemLines.length)).fill(""));
-      doc.text(textSegment.length ? textSegment : [""], M, y + 2.5, { lineHeightFactor: 1.42 });
-      if (firstSegment) {
-        for (let index = 0; index < cells.length; index++) {
-          const segment = cells[index].slice(offset, offset + count);
-          if (segment.length) doc.text(segment, [58, 78, R][index], y + 2.5, { align: "right", lineHeightFactor: 1.42 });
-        }
+  const wrapAt = (value, width, size = 6.1, font = "normal") => {
+    doc.setFont("helvetica", font); doc.setFontSize(size);
+    return doc.splitTextToSize(clean(value), width);
+  };
+  const lineHeight = (size, factor = 1.3) => size * factor * 25.4 / 72;
+  const measure = {
+    header(shop, compact) {
+      const size = compact ? 9.2 : 10.5, detailSize = compact ? 5.8 : 6.4;
+      const rows = [];
+      const name = wrapAt(shop.name || "Shop", C, size, "bold"); rows.push({ label: "name", lines: name, size, h: name.length * lineHeight(size, 1.13) + 0.4 });
+      for (const [label, value] of [["address", shop.address], ["phone", shop.phone && `Mobile: ${shop.phone}`], ["bin", shop.bin && `BIN: ${shop.bin}`]]) if (value) {
+        const lines = wrapAt(value, C, detailSize);
+        rows.push({ label, lines, size: detailSize, h: lines.length * lineHeight(detailSize, 1.28) + 0.25 });
       }
-      y += count * LINE_H + (offset + count >= fullRows ? 1.4 : 0);
-      offset += count;
-      firstSegment = false;
-      if (offset < fullRows) nextPage();
+      const logoH = data.logoDataUrl ? (compact ? 7 : 8.5) : 0;
+      const height = logoH + 0.8 + rows.reduce((n, r) => n + r.h, 0) + 1.5;
+      return { height, lines: rows, logoH, font: detailSize, content: shop.name || "Shop" };
+    },
+    metadata(startY, payload) {
+      const layout = layoutDraftMemoMetadata({ startY, draftReference: clean(payload.draftReference || "DRAFT"), date: payload.dateText, time: payload.timeText, customer: payload.customer || {}, optional: payload.optional || {}, wrap: (value, width) => wrapAt(value, width) });
+      const elements = layout.items.filter(item => item.kind === "pair" || item.kind === "full").map(item => ({ kind: `metadata-${item.kind}`, x: M, y: item.y, width: C, height: item.lineCount * lineHeight(6.1, 1.3) + 0.45, data: item }));
+      const title = layout.items.find(x => x.kind === "title"), reference = layout.items.find(x => x.kind === "reference");
+      elements.push({ kind: "metadata-reference", x: M, y: title.y - 2.2, width: C, height: reference.y - title.y + 2.8, data: { kind: "metadata-reference", items: layout.items, separatorY: layout.separatorY } });
+      return { elements, endY: layout.tableStartY };
+    },
+    continuation(startY, payload) {
+      const h = layoutDraftMemoContinuationHeader({ startY, draftReference: clean(payload.draftReference || "DRAFT"), date: payload.dateText, time: payload.timeText });
+      return { elements: [{ kind: "continuation-meta", x: M, y: h.titleY - 2, width: C, height: h.tableStartY - h.titleY + 1, data: h }], endY: h.tableStartY };
+    },
+    row(line) {
+      const nameLines = wrapAt([clean(line.name), clean(line.description)].filter(Boolean).join(" — "), 38, 6.15);
+      const qty = wrapAt(`${clean(line.quantity)} ${clean(line.unit)}`.trim(), 12, 6.15);
+      const rate = wrapAt(formatLocalCurrency(line.unitPriceMinor || 0, currency), 18, 6.15);
+      const amount = wrapAt(formatLocalCurrency(line.lineTotalMinor || 0, currency), 19, 6.15);
+      const n = Math.max(nameLines.length, qty.length, rate.length, amount.length, 1);
+      return { nameLines, qty, rate, amount, height: n * lineHeight(6.15, 1.28) + 1, lineHeight: lineHeight(6.15, 1.28) };
+    },
+    totals(payload) {
+      const t = payload.totals, optional = payload.optional || {}, rows = [
+        { label: "Subtotal", amount: t.subtotalMinor },
+        ...(optional.discount !== undefined && optional.discount !== "" ? [{ label: "Discount", amount: -t.discountMinor }] : []),
+        ...(optional.serviceCharge !== undefined && optional.serviceCharge !== "" ? [{ label: "Service charge", amount: t.serviceChargeMinor }] : []),
+        ...(optional.vatRate ? [{ label: `VAT ${t.vatInclusive ? "included" : "exclusive"} ${optional.vatRate}%`, amount: t.vatMinor }] : []),
+        { label: "Net Total", amount: t.grandTotalMinor, bold: true },
+        ...(clean(optional.paymentMethod) ? [{ label: `Payment method: ${clean(optional.paymentMethod)}`, amount: null }] : []),
+        ...(optional.paid !== undefined && optional.paid !== "" ? [{ label: "Paid", amount: t.paidMinor }] : []),
+        ...(t.dueMinor !== null && t.dueMinor !== undefined ? [{ label: "Balance Due", amount: t.dueMinor, bold: true }] : []),
+        ...(clean(optional.businessNote) ? [{ label: `Note: ${clean(optional.businessNote)}`, amount: null }] : []),
+      ];
+      const rowHeights = rows.map(row => Math.max(wrapAt(row.label, 61, row.bold ? 7 : 6.5, row.bold ? "bold" : "normal").length, row.amount === null ? 1 : wrapAt(formatLocalCurrency(row.amount, currency), 29, row.bold ? 7 : 6.5, row.bold ? "bold" : "normal").length) * lineHeight(row.bold ? 7 : 6.5, 1) + (row.bold ? 1.1 : 0.2));
+      return { rows, rowHeights, height: rowHeights.reduce((a, b) => a + b, 0) + 1.2 };
+    },
+    closing(payload) {
+      const message = clean(payload.shop?.footerMessage || payload.shop?.footer_message) || "Thank you for your business!";
+      const lines = wrapAt(message, C, 6.3, "bold");
+      const note = clean(payload.optional?.businessNote);
+      return { lines, height: lines.length * lineHeight(6.3, 1.3) + (note ? 0 : 0) + 1.2 };
+    },
+  };
+  const now = data.createdAt ? new Date(data.createdAt) : new Date();
+  data = { ...data,
+    dateText: new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", day: "2-digit", month: "2-digit", year: "numeric" }).format(now),
+    timeText: new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now),
+  };
+  const plan = planDraftMemoLayout(data, measure);
+  const txt = (value, x, y, options) => doc.text(clean(value), x, y, options);
+  const rule = (y, strong = false) => { doc.setDrawColor(...green); doc.setLineWidth(strong ? 0.45 : 0.18); doc.line(M, y, R, y); };
+  function drawHeader(element, continuation) {
+    const info = element.lines || [];
+    let y = element.y + 0.3;
+    if (data.logoDataUrl && !continuation) {
+      try { const p = doc.getImageProperties(data.logoDataUrl); const fmt = data.logoDataUrl.slice(5, data.logoDataUrl.indexOf(";")).split("/")[1].toUpperCase(); const boxH = continuation ? 7 : 8.5;
+        const k = Math.min(20 / p.width, boxH / p.height); const w = p.width * k, h = p.height * k; doc.addImage(data.logoDataUrl, fmt, (W - w) / 2, y, w, h); y += h + 0.7;
+      } catch { /* malformed optional shop logo does not suppress invoice details */ }
     }
-    if (offset >= fullRows) { doc.setDrawColor(215, 225, 221); doc.setLineWidth(0.12); doc.line(M, y - 0.5, R, y - 0.5); y += 0.6; }
+    for (const row of info) {
+      doc.setFont("helvetica", row.label === "name" ? "bold" : "normal"); doc.setFontSize(row.size); doc.setTextColor(...(row.label === "name" ? green : ink));
+      doc.text(row.lines, W / 2, y + row.size * 25.4 / 72, { align: "center", lineHeightFactor: row.label === "name" ? 1.13 : 1.28 });
+      y += row.h;
+    }
+    if (continuation) {
+      doc.setFont("helvetica", "normal"); doc.setFontSize(6); doc.setTextColor(...muted);
+      txt(`Reference: ${clean(data.draftReference || "DRAFT")}`, M, element.y + 8.2);
+      txt(`Date: ${data.dateText}  Time: ${data.timeText}`, R, element.y + 8.2, { align: "right" });
+    }
+    rule(element.y + element.height - 0.5, true);
   }
-
-  function appendTotalsPage() {
-    nextPage(false);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(7); doc.setTextColor(...green);
-    text("TOTALS", M, y + 2.5); y += 4;
+  function drawMeta(element) {
+    const { data: m } = element; doc.setFont("helvetica", "normal"); doc.setFontSize(6.1); doc.setTextColor(...ink);
+    if (element.kind === "metadata-pair") {
+      if (m.left.length) doc.text(m.left, M, m.y + 2.2, { lineHeightFactor: 1.3 });
+      if (m.right.length) doc.text(m.right, 58, m.y + 2.2, { lineHeightFactor: 1.3 });
+    } else if (element.kind === "metadata-full") doc.text(m.lines, M, m.y + 2.2, { lineHeightFactor: 1.3 });
+    else if (element.kind === "metadata-reference") {
+      doc.setFont("helvetica", "bold"); doc.setFontSize(9.3); doc.setTextColor(...green); txt("INVOICE", M, element.y + 2.4);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(6.1); doc.setTextColor(...ink);
+      const title = m.items.find(x => x.kind === "title"), ref = m.items.find(x => x.kind === "reference"), date = m.items.find(x => x.kind === "date");
+      txt(ref.text, M, ref.y); txt(date.text, R, date.y, { align: "right" });
+      const sep = m.separatorY; rule(sep);
+    }
   }
-
-  if (y + totalBlockHeight > BODY_BOTTOM && reserveTotalsOnFirstPage && doc.getNumberOfPages() === 1) {
-    // A normal short receipt keeps all content together. The item loop has already
-    // avoided spilling lines when this totals block fits on the first page.
-  } else if (y + totalBlockHeight > BODY_BOTTOM) appendTotalsPage();
-  y += 1.4; rule(y); y += 2.6;
-  for (const row of totalRows) {
-    const amountText = row.amount === null ? "" : money(row.amount);
-    const labelLines = wrap(row.label, 58), amountLines = amountText ? wrap(amountText, 28) : [];
-    const rowLines = Math.max(labelLines.length, amountLines.length);
-    if (row.strong) { y += 1; rule(y, true); y += 2.3; }
-    doc.setFont("helvetica", row.bold ? "bold" : "normal");
-    doc.setFontSize(row.strong ? 7 : 6.5); doc.setTextColor(...(row.strong ? green : ink));
-    doc.text(labelLines, M, y + 2.5, { lineHeightFactor: 1.32 });
-    if (amountLines.length) doc.text(amountLines, R, y + 2.5, { align: "right", lineHeightFactor: 1.32 });
-    y += rowLines * LINE_H + 0.9;
+  for (const page of plan.pages) {
+    if (page.index > 0 && doc.getNumberOfPages() < page.index + 1) doc.addPage("a6", "portrait");
+    doc.setPage(page.index + 1);
+    for (const element of page.elements) {
+      if (element.kind === "shop-header" || element.kind === "continuation-header") { drawHeader(element, element.kind === "continuation-header"); continue; }
+      if (element.kind.startsWith("metadata-")) { drawMeta(element); continue; }
+      if (element.kind === "table-heading") {
+        doc.setFont("helvetica", "bold"); doc.setFontSize(6); doc.setTextColor(...ink); const y = element.y + 2.2;
+        txt("Item", 6, y); txt("Qty", 58, y, { align: "right" }); txt("Rate", 78, y, { align: "right" }); txt("Amount", 99, y, { align: "right" }); rule(element.y + element.height - 0.6); continue;
+      }
+      if (element.kind === "product-row") {
+        const r = element.row, y = element.y + 2.1; doc.setFont("helvetica", "normal"); doc.setFontSize(6.15); doc.setTextColor(...ink);
+        if (r.nameLines.length) doc.text(r.nameLines, 6, y, { lineHeightFactor: 1.28 }); if (r.qty.length) doc.text(r.qty, 58, y, { align: "right", lineHeightFactor: 1.28 }); if (r.rate.length) doc.text(r.rate, 78, y, { align: "right", lineHeightFactor: 1.28 }); if (r.amount.length) doc.text(r.amount, 99, y, { align: "right", lineHeightFactor: 1.28 });
+        doc.setDrawColor(215, 225, 221); doc.setLineWidth(0.12); doc.line(6, element.y + element.height - 0.2, 99, element.y + element.height - 0.2); continue;
+      }
+      if (element.kind === "totals") {
+        let y = element.y + 1.8;
+        for (let i = 0; i < element.rows.length; i++) {
+          const row = element.rows[i], size = row.bold ? 7 : 6.5;
+          if (row.label === "Net Total") { rule(y + 0.3, true); y += 0.8; }
+          doc.setFont("helvetica", row.bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(...(row.bold ? green : ink));
+          const labels = doc.splitTextToSize(row.label, 61); doc.text(labels, 6, y + size * 25.4 / 72, { lineHeightFactor: 1 });
+          if (row.amount !== null) { const a = doc.splitTextToSize(formatLocalCurrency(row.amount, currency), 29); doc.text(a, 99, y + size * 25.4 / 72, { align: "right", lineHeightFactor: 1 }); }
+          y += measure.totals(data).rowHeights[i];
+        }
+        continue;
+      }
+      if (element.kind === "closing") {
+        doc.setFont("helvetica", "bold"); doc.setFontSize(6.3); doc.setTextColor(...green); doc.text(element.lines, W / 2, element.y + 2.4, { align: "center", lineHeightFactor: 1.3 }); continue;
+      }
+    }
   }
-  y += 2.5;
-  doc.setFont("helvetica", "bold"); doc.setFontSize(6.3); doc.setTextColor(...green);
-  doc.text(thankYouLines, W / 2, y + 2.5, { align: "center", lineHeightFactor: 1.3 });
-
-  function drawFooter(pageNumber, pageCount) {
-    doc.setPage(pageNumber);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(5.8); doc.setTextColor(...muted);
-    text(`Page ${pageNumber} of ${pageCount}`, R, 114, { align: "right" });
-    rule(FOOTER_RULE_Y);
-    const hasLocation = Boolean(data.shopQrDataUrl);
-    const qrSize = QR_SIZE;
-    const shopX = W / 2 - qrSize - 4.2;
-    const creditX = hasLocation ? W / 2 + 4.2 : (W - qrSize) / 2;
+  const pageCount = plan.pages.length;
+  for (let index = 0; index < pageCount; index++) {
+    doc.setPage(index + 1);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(5.5); doc.setTextColor(...muted);
+    txt(`Page ${index + 1} of ${pageCount}`, R, 136.5, { align: "right" });
+    doc.setFont("helvetica", "bold"); doc.setTextColor(...muted); txt("DRAFT ONLY - NOT AN ISSUED INVOICE", M, 136.5);
+    if (index + 1 !== pageCount) continue;
+    rule(115);
+    const hasLocation = Boolean(data.shopQrDataUrl), hasCreditQr = Boolean(data.creditQrDataUrl), qr = 12, qrY = 119;
+    const locationX = 23.5, creditX = hasLocation ? 69.5 : 46.5;
     if (hasLocation) {
-      doc.addImage(data.shopQrDataUrl, "PNG", shopX, QR_Y, qrSize, qrSize);
-      doc.setFont("helvetica", "bold"); doc.setFontSize(5.1); doc.setTextColor(...ink);
-      text("Shop location", shopX + qrSize / 2, QR_Y + qrSize + 2, { align: "center" });
-      if (data.shop?.mapUrl) doc.link(shopX, QR_Y, qrSize, qrSize, { url: data.shop.mapUrl });
+      doc.addImage(data.shopQrDataUrl, "PNG", locationX, qrY, qr, qr);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(5.1); doc.setTextColor(...ink); txt("Shop location", locationX + qr / 2, 134, { align: "center" });
+      if (data.shop?.mapUrl) doc.link(locationX, qrY, qr, qr, { url: data.shop.mapUrl });
     }
-    if (data.creditQrDataUrl) {
-      doc.addImage(data.creditQrDataUrl, "PNG", creditX, QR_Y, qrSize, qrSize);
-      doc.link(creditX, QR_Y, qrSize, qrSize, { url: data.creditDestination || DEFAULT_INVOICE_CREDIT_DESTINATION });
+    if (hasCreditQr) {
+      doc.addImage(data.creditQrDataUrl, "PNG", creditX, qrY, qr, qr);
+      doc.link(creditX, qrY, qr, qr, { url: data.creditDestination || DEFAULT_INVOICE_CREDIT_DESTINATION });
+      doc.setFont("helvetica", "bold"); doc.setFontSize(5.1); doc.setTextColor(...ink); txt("DokanTools", creditX + qr / 2, 134, { align: "center" });
     }
-    if (data.creditLogoDataUrl) doc.addImage(data.creditLogoDataUrl, "PNG", (W - 30) / 2, 135.5, 30, 7.7);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(6.2); doc.setTextColor(...green);
-    text("Created with DokanTools", W / 2, 145.5, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(5.1); doc.setTextColor(...muted);
-    text("DRAFT ONLY - NOT AN ISSUED INVOICE", W / 2, 112.5, { align: "center" });
+    doc.setFont("helvetica", "bold"); doc.setFontSize(5.2); doc.setTextColor(...green); txt("Created with DokanTools", W / 2, 117.4, { align: "center" });
   }
-
-  const pageCount = doc.getNumberOfPages();
-  for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) drawFooter(pageNumber, pageCount);
   if (Math.abs(doc.internal.pageSize.getWidth() - 105) > 0.02 || Math.abs(doc.internal.pageSize.getHeight() - 148) > 0.02) throw new Error("PDF pages must use readable A6 portrait dimensions.");
+  doc.quickInvoiceLayout = plan;
   return doc;
 }
