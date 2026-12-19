@@ -6,7 +6,7 @@
 
 Keep products, stock, purchase costs, completed sales, expenses, and invoice drafts in one clear workspace. Start in the browser, keep your data on your device, and export a backup when you need one.
 
-[Open the preview](https://d863c85a.dokantools-v1-preview.pages.dev) · [Explore features](#product-showcase) · [Get started](#quick-start) · [Sponsor the project](#sponsor-dokantools)
+[Open Quick Invoice V1 — Live](https://dokantools-v1-preview.pages.dev/quick-invoice/) · [Explore features](#product-showcase) · [Get started](#quick-start) · [Sponsor the project](#sponsor-dokantools)
 
 <img src="docs/design/DokanTools_Design_Package/assets/social-preview-1280x640.png" alt="DokanTools product cover" width="100%" />
 
@@ -18,7 +18,7 @@ Keep products, stock, purchase costs, completed sales, expenses, and invoice dra
 
 </div>
 
-> **Quick Invoice:** [Open the browser-local Quick Invoice workflow](https://d863c85a.dokantools-v1-preview.pages.dev/quick-invoice/). Add shop branding, optional customer details, catalogue or custom items, and create a draft A6 PDF. **Invoice issuance remains OFF.**
+> **Quick Invoice V1 is live:** [Open the verified Production workflow](https://dokantools-v1-preview.pages.dev/quick-invoice/). Set up your shop, save products, build an itemized bill, and download a branded A6 draft PDF. Data stays in this browser. **Formal invoice issuance is OFF.**
 
 <br />
 
@@ -30,7 +30,30 @@ Keep products, stock, purchase costs, completed sales, expenses, and invoice dra
 </tr>
 </table>
 
-> **Preview:** [Open the hosted DokanTools preview](https://d863c85a.dokantools-v1-preview.pages.dev). It is a preview deployment, may change, and is not a production service. **Formal invoice issuance is OFF.** A PDF draft does not issue an invoice or record a sale.
+## DokanTools Quick Invoice V1 — Live
+
+[Open Quick Invoice](https://dokantools-v1-preview.pages.dev/quick-invoice/) · [Open DokanTools home](https://dokantools-v1-preview.pages.dev/)
+
+Quick Invoice is designed for independent shops and small retailers who need a straightforward way to prepare customer bills:
+
+- **Set up your shop** with its name, address, mobile number, logo, and optional Google Maps location.
+- **Build a product catalogue** with descriptions, units, selling prices, and optional stock display.
+- **Create a bill quickly** by selecting saved products. The first selection adds one item; selecting it again or using the plus button increases the invoice quantity by one. Line amounts and totals update automatically.
+- **Download a branded A6 PDF** with the shop details, totals, draft status, page numbering, and QR codes for the shop location and DokanTools credit when those destinations are supplied.
+- **Share the PDF** using the device’s available share sheet. If sharing is unavailable, DokanTools gives instructions for attaching the downloaded PDF manually in WhatsApp or another app. It never sends messages automatically.
+- **Keep data in the browser** and export or restore a local backup. Data is not automatically synchronized between devices.
+- **Choose a supported currency:** BDT, INR, USD, or EUR. Currency conversion is not provided.
+
+Invoices remain draft PDFs. **Formal invoice issuance is OFF**; generating or sharing a PDF does not issue an invoice or record a sale. Advanced paid capabilities remain planned and are not part of this V1 release.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/quick-invoice-v1-desktop.png" alt="Quick Invoice V1 on desktop with synthetic shop and catalogue data" width="100%"><p>Production desktop workflow, shown with synthetic data.</p></td>
+<td width="50%"><img src="docs/screenshots/quick-invoice-v1-mobile.png" alt="Quick Invoice V1 on mobile with synthetic shop data" width="100%"><p>Responsive mobile workflow, shown with synthetic data.</p></td>
+</tr>
+</table>
+
+Quick Invoice stores shop details, catalogue entries, and drafts locally in the browser’s IndexedDB. Export a backup regularly, especially before clearing browser data or changing devices.
 
 ## A calm workspace for daily shop operations
 
@@ -71,7 +94,7 @@ For actual responsive workspace screens, see the [desktop screenshot](docs/scree
 | Sales and expenses | Completed sales post stock and COGS; operating expenses are recorded separately. Profit summaries are not tax or statutory accounting reports. |
 | Currencies | Supported workspace currency selection and currency-precision formatting. Amounts are never converted. Currency is locked after financial records exist. Existing BDT data and older backups retain their BDT meaning. See [supported currency behavior](src/lib/currency.mjs). |
 | Drafts and PDFs | Local drafts and A6 PDF generation are available. Drafting does not update stock; completed sale is a separate action. Formal invoice issuance is OFF. |
-| Quick Invoice and shop branding | Available at `/quick-invoice/`: shop logo, optional verified Google Maps URL/QR, customer fields, catalog/custom lines, save, download, and device share. Catalogue stock tracking is opt-in. See [Phase A workflow](docs/QUICK_INVOICE_PHASE_A.md). |
+| Quick Invoice and shop branding | Live at `/quick-invoice/`: shop logo, optional verified Google Maps URL/QR, customer fields, catalogue-based lines and quantities, save, download, and device share. Formal invoice issuance is OFF. See [Phase A workflow](docs/QUICK_INVOICE_PHASE_A.md). |
 | Backups | Export/import of browser-local JSON backups. Different-currency imports are rejected rather than converted. Google Drive backup is optional and requires owner-authorized OAuth configuration. |
 | Synchronization | Cross-device sync is not available for the browser-local workspace. Data belongs to its browser profile and device. |
 | Account-backed pages | Existing Supabase-backed routes are a separate, limited legacy area; they are not the local workspace. |
@@ -85,7 +108,7 @@ These cards describe the technologies present in the repository and their curren
 <tr>
 <td width="33%" bgcolor="#e8f7f2"><h3>🟢 Active application</h3><p><b>Next.js · React · TypeScript</b><br/>App framework, UI, and typed application code.</p><p><b>Tailwind CSS</b><br/>Utility styling for application screens.</p><p><b>IndexedDB · PWA</b><br/>Local-first browser storage, manifest, service worker, and offline fallback.</p></td>
 <td width="33%" bgcolor="#eef1ff"><h3>🟣 Product capabilities</h3><p><b>jsPDF · QRCode</b><br/>Present in the existing account-backed memo/PDF feature. Local workspace draft PDFs use its own A6 workflow.</p><p><b>Supabase · PostgreSQL</b><br/>Existing account-backed routes, schema, migrations, and database tests. Not required for the local workspace.</p><p><b>Capacitor · Android</b><br/>Native Android wrapper/scaffolding is present; browser workspace remains the primary local-first experience.</p></td>
-<td width="33%" bgcolor="#fff3df"><h3>🔵 Delivery and quality</h3><p><b>Cloudflare Pages</b><br/>Hosts the verified preview build; this repository task does not change hosting.</p><p><b>Node.js test runner · fake-indexeddb</b><br/>Automated domain and storage tests.</p><p><b>Playwright</b><br/>Used by separate browser QA workflows; not a runtime dependency.</p></td>
+<td width="33%" bgcolor="#fff3df"><h3>🔵 Delivery and quality</h3><p><b>Cloudflare Pages</b><br/>Hosts the verified Quick Invoice V1 Production deployment and branch previews.</p><p><b>Node.js test runner · fake-indexeddb</b><br/>Automated domain and storage tests.</p><p><b>Playwright</b><br/>Used by separate browser QA workflows; not a runtime dependency.</p></td>
 </tr>
 </table>
 
