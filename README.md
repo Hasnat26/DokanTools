@@ -131,6 +131,47 @@ Language descriptions reflect actual tracked source and tooling. Generated depen
 
 The repository also contains generated build output and dependency code under ignored `node_modules/`; those are not authored application languages and are not counted as first-party source.
 
+<!-- dokantools-system-architecture:start -->
+## System Architecture
+
+DokanTools Quick Invoice runs in the browser. Shop setup and the product catalogue are saved locally; the invoice screen selects catalogue items and produces a draft PDF. The diagram shows the current workflow.
+
+```mermaid
+flowchart TB
+    A["Shopkeeper"] --> B["DokanTools Web App"]
+    H["Cloudflare Pages"] --> B
+    B --> S["Shop Setup"]
+    B --> C["Product Catalogue"]
+    B --> I["Generate Invoice"]
+    S <--> D[("Browser IndexedDB")]
+    C <--> D
+    D --> I
+    I --> V["Draft calculation and A6 layout"]
+    V --> P["English PDF"]
+    P --> W["Download / device share"]
+    W --> M["WhatsApp manual attachment"]
+    D --> K["Local JSON backup / restore"]
+    F["Service Worker / PWA cache"] --> B
+
+    classDef entry fill:#0e7490,stroke:#67e8f9,color:#ffffff
+    classDef workflow fill:#166534,stroke:#86efac,color:#ffffff
+    classDef data fill:#6b21a8,stroke:#d8b4fe,color:#ffffff
+    classDef output fill:#92400e,stroke:#fcd34d,color:#ffffff
+    class A,B,H,F entry
+    class S,C,I,V workflow
+    class D,K data
+    class P,W,M output
+```
+
+### Architecture notes
+
+- **Local data** â€” IndexedDB stores the shop profile, catalogue and drafts in the current browser. Export backups before clearing browser data or moving devices.
+- **PDF output** â€” A6 draft PDFs use the saved catalogue and shop details. Formal invoice issuance remains disabled.
+- **Sharing** â€” Device sharing depends on browser support. WhatsApp fallback provides instructions for attaching the downloaded PDF; the app does not send messages.
+- **Offline** â€” The PWA service worker caches app resources for repeat visits. Offline availability depends on previously cached assets.
+- **Future scope** â€” Advanced paid inventory and forecasting are planned separately. They are outside the Quick Invoice flow shown here.
+<!-- dokantools-system-architecture:end -->
+
 ## Quick start
 
 ### Requirements
